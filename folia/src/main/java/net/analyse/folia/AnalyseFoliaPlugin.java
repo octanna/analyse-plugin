@@ -153,15 +153,18 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     public void reloadConfig() {
         loadConfig();
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);
+        var oldHttp = http;
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+        http.copyDroppedFrom(oldHttp);
     }
 
     public static AnalyseFoliaPlugin getInstance() { return INSTANCE; }
     public AnalyseConfig getAnalyseConfig() { return config; }
     public EventQueue getQueue() { return queue; }
+    public IngestHttpClient getHttpClient() { return http; }
     public String getServerId() { return serverId; }
     public UpdateChecker getUpdateChecker() { return updateChecker; }
-    public void reloadAnalyseConfig() { loadConfig(); queue = new net.analyse.core.queue.EventQueue(10000, config.getMaxBatchSize(), log); http = new net.analyse.core.http.IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log); }
+    public void reloadAnalyseConfig() { loadConfig(); queue = new net.analyse.core.queue.EventQueue(10000, config.getMaxBatchSize(), log); var oldHttp = http; http = new net.analyse.core.http.IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log); http.copyDroppedFrom(oldHttp); }
 
     public IngestEvent.Player toPlayer(org.bukkit.entity.Player p) {
         var pl = new IngestEvent.Player();

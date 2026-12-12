@@ -190,7 +190,9 @@ public class AnalyseBungeePlugin extends Plugin {
     public void reloadAnalyseConfig() {
         loadConfig();
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);
+        var oldHttp = http;
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+        http.copyDroppedFrom(oldHttp);
     }
 
     IngestEvent.Player toPlayer(ProxiedPlayer p) {
@@ -224,6 +226,7 @@ public class AnalyseBungeePlugin extends Plugin {
 
     public AnalyseConfig getAnalyseConfig() { return config; }
     public EventQueue getQueue() { return queue; }
+    public IngestHttpClient getHttpClient() { return http; }
     public String getServerId() { return serverId; }
     public String getPluginType() { return pluginType; }
     public String getPluginVersion() { return pluginVersion; }

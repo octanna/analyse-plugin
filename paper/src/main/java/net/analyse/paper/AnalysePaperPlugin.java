@@ -4,9 +4,11 @@ import net.analyse.core.config.AnalyseConfigLoader;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.*;
 import net.analyse.core.queue.EventQueue;
+import net.analyse.core.read.ReadCache;
 import net.analyse.core.util.BedrockDetector;
 import net.analyse.paper.command.AnalyseCommand;
 import net.analyse.paper.listener.PlayerListener;
+import net.analyse.paper.placeholder.AnalyseExpansion;
 import org.bukkit.event.EventPriority;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -24,6 +26,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     private net.analyse.paper.listener.PlayerListener listener;
     private EventQueue queue;
     private IngestHttpClient http;
+    private ReadCache readCache;
     private String serverId;
     private String pluginType = "paper";
     private String pluginVersion = "0.1.0";
@@ -45,6 +48,23 @@ public class AnalysePaperPlugin extends JavaPlugin {
 
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+        // Server Read API cache for AnalyseAPI + PlaceholderAPI. Refreshes run
+        // as async Bukkit tasks; reads never block the main thread.
+        readCache = new ReadCache(http, task -> {
+            try {
+                getServer().getScheduler().runTaskAsynchronously(this, task);
+            } catch (Exception ignored) {
+                // Shutting down — the next placeholder call retries.
+            }
+        });
+        if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            try {
+                new AnalyseExpansion(readCache, pluginVersion).register();
+                log.info("Analyse: PlaceholderAPI expansion registered (%analyse_...%).");
+            } catch (Exception e) {
+                log.warning("Analyse: could not register the PlaceholderAPI expansion: " + e.getMessage());
+            }
+        }
 
         // listener
         listener = new PlayerListener(this);
@@ -174,6 +194,8 @@ public class AnalysePaperPlugin extends JavaPlugin {
     public static AnalysePaperPlugin getInstance() { return INSTANCE; }
     public AnalyseConfig getAnalyseConfig() { return config; }
     public EventQueue getQueue() { return queue; }
+    public IngestHttpClient getHttpClient() { return http; }
+    public ReadCache getReadCache() { return readCache; }
     public String getServerId() { return serverId; }
     public String getPluginType() { return pluginType; }
     public String getPluginVersion() { return pluginVersion; }
@@ -181,7 +203,10 @@ public class AnalysePaperPlugin extends JavaPlugin {
     public void reloadAnalyseConfig() {
         loadConfig();
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);
+        var oldHttp = http;
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+        http.copyDroppedFrom(oldHttp);
+        if (readCache != null) readCache.setClient(http);
     }
 
     // helper for listeners

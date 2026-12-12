@@ -53,6 +53,11 @@ public final class Chat {
         return WHITE + esc(serverId.substring(0, Math.min(8, serverId.length()))) + GREY + " | " + state + GREY + " | " + WHITE + esc(endpoint.replace("https://", "")) + GREY + " | queue " + WHITE + qsize + "/" + qcap + GREY + " dropped " + dropped;
     }
 
+    /** Shown by /analyse status when the server dropped custom events (Free plan). */
+    public static String customEventsRequirePro(int dropped) {
+        return ORANGE + "⚠ Custom events require Pro  " + GREY + dropped + " dropped — analyse.net/pricing";
+    }
+
     public static String updateAvailable(String cur, String next, String url) {
         return GREEN + "✓ Update available  " + WHITE + esc(cur) + " → " + BLUE_LIGHT + esc(next) + GREY + "  " + BLUE + esc(url);
     }

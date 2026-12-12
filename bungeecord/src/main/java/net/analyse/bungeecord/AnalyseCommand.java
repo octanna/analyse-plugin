@@ -45,6 +45,10 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     return;
                 }
                 AnalyseBungeePlugin.send(sender, Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount()));
+                var http = plugin.getHttpClient();
+                if (http != null && http.getDroppedCustomEvents() > 0) {
+                    AnalyseBungeePlugin.send(sender, "  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents()));
+                }
                 var uc = plugin.getUpdateChecker();
                 if (uc != null) {
                     if (uc.isUpdateAvailable() && uc.latestRelease() != null) {

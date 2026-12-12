@@ -238,6 +238,9 @@ public class AnalyseVelocityPlugin {
                     return;
                 }
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount())));
+                if (plugin.http != null && plugin.http.getDroppedCustomEvents() > 0) {
+                    src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(plugin.http.getDroppedCustomEvents())));
+                }
                 var uc = plugin.getUpdateChecker();
                 if (uc != null && uc.isUpdateAvailable() && uc.latestRelease() != null) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
@@ -268,7 +271,7 @@ public class AnalyseVelocityPlugin {
                 plugin.getConfig().setApiKey(args[1]);
                 try { if (plugin.getConfig() != null) { } } catch (Exception ignored) {}
                 // load config reload to apply
-                try { plugin.loadConfig(); plugin.queue = new EventQueue(10000, plugin.getConfig().getMaxBatchSize(), plugin.log); plugin.http = new IngestHttpClient(plugin.getConfig().getEndpoint(), plugin.getConfig().getApiKey(), plugin.pluginType, plugin.pluginVersion, plugin.log); } catch (Exception e) {}
+                try { plugin.loadConfig(); plugin.queue = new EventQueue(10000, plugin.getConfig().getMaxBatchSize(), plugin.log); var oldHttp = plugin.http; plugin.http = new IngestHttpClient(plugin.getConfig().getEndpoint(), plugin.getConfig().getApiKey(), plugin.pluginType, plugin.pluginVersion, plugin.log); plugin.http.copyDroppedFrom(oldHttp); } catch (Exception e) {}
                 src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.linked()));
                 plugin.flushSoon();
             } else if (sub.equals("optout")) {
@@ -336,7 +339,9 @@ public class AnalyseVelocityPlugin {
                 try {
                     plugin.loadConfig();
                     plugin.queue = new EventQueue(10000, plugin.getConfig().getMaxBatchSize(), plugin.log);
+                    var oldHttp = plugin.http;
                     plugin.http = new IngestHttpClient(plugin.getConfig().getEndpoint(), plugin.getConfig().getApiKey(), plugin.pluginType, plugin.pluginVersion, plugin.log);
+                    plugin.http.copyDroppedFrom(oldHttp);
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.reloaded()));
                 } catch (IOException e) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Reload failed: " + e.getMessage()));

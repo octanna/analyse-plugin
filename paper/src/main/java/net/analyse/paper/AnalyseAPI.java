@@ -79,10 +79,56 @@ public final class AnalyseAPI {
         plugin.flushSoon();
     }
 
-    /** For PlaceholderAPI and leaderboards. Returns 0 if unknown. */
+    /** How long a fetched stat stays fresh before the next call refreshes it in the background. */
+    private static final long STAT_CACHE_TTL_MS = 30_000;
+
+    /**
+     * Latest value of a stat for a player, for PlaceholderAPI and leaderboards.
+     *
+     * Reads are served from a short cache fed by the Server Read API
+     * (GET /api/v1/server/player/&lt;name&gt;, Pro/Network plans) so this never
+     * blocks the main thread: a missing or stale entry returns the last
+     * known value (0 until the first fetch lands) and refreshes
+     * asynchronously. Unknown players/stats read as 0.
+     */
     public static double getStat(Player player, String name) {
-        // Stats are server-side aggregates — this method is a stub for API compat.
-        // Real source is analyse.net Developer API: GET /api/v1/server/player/<name>
-        return 0;
+        if (plugin == null || player == null || name == null) return 0;
+        var cache = plugin.getReadCache();
+        if (cache != null) return cache.statValue(player.getName(), name);
+        var http = plugin.getHttpClient();
+        if (http == null) return 0;
+        String playerName = player.getName();
+        Double cached = http.getCachedStat(playerName, name);
+        if (http.isStatStale(playerName, name, STAT_CACHE_TTL_MS)) {
+            // Fire-and-forget refresh off the main thread; the stale (or
+            // zero) value above is what this call returns.
+            try {
+                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> http.fetchStat(playerName, name));
+            } catch (Exception ignored) {
+                // Plugin shutting down — next call retries the refresh.
+            }
+        }
+        return cached != null ? cached : 0;
+    }
+
+    /** Rank (1-based) of a player's latest stat value; 0 when unknown or unranked. Cached like {@link #getStat}. */
+    public static int getStatRank(Player player, String name) {
+        if (plugin == null || player == null || name == null) return 0;
+        var cache = plugin.getReadCache();
+        return cache == null ? 0 : cache.statRank(player.getName(), name);
+    }
+
+    /** Total playtime in seconds (closed sessions plus the online one); 0 when unknown. Cached like {@link #getStat}. */
+    public static long getPlaySeconds(Player player) {
+        if (plugin == null || player == null) return 0;
+        var cache = plugin.getReadCache();
+        return cache == null ? 0 : cache.playSeconds(player.getName());
+    }
+
+    /** Session count; 0 when unknown. Cached like {@link #getStat}. */
+    public static long getSessions(Player player) {
+        if (plugin == null || player == null) return 0;
+        var cache = plugin.getReadCache();
+        return cache == null ? 0 : cache.sessions(player.getName());
     }
 }

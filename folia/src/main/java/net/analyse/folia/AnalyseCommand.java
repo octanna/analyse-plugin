@@ -37,6 +37,10 @@ public class AnalyseCommand implements BasicCommand {
                 // simplified status – single line
 
                 sender.sendMessage(MM.deserialize(Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount())));
+                var http = plugin.getHttpClient();
+                if (http != null && http.getDroppedCustomEvents() > 0) {
+                    sender.sendMessage(MM.deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
+                }
                 var uc = plugin.getUpdateChecker();
                 if (uc != null) {
                     if (uc.isUpdateAvailable() && uc.latestRelease() != null) sender.sendMessage(MM.deserialize("  " + Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
