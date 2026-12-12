@@ -12,6 +12,10 @@ import java.util.function.Supplier;
  * supply the other plugin's classloader (resolved from the platform plugin
  * manager, {@code null} when that plugin is absent). Detection order:</p>
  * <ol>
+ *   <li>Floodgate UUID namespace: {@code 00000000-0000-0000-0009-…}. Floodgate
+ *       assigns Bedrock players UUIDs in this range, so it is definitive on
+ *       its own — including on backends behind a proxy, where the Floodgate
+ *       API itself (living on the proxy) cannot be loaded.</li>
  *   <li>Geyser API: {@code GeyserApi.api().isBedrockPlayer(uuid)}</li>
  *   <li>Floodgate API: {@code FloodgateApi.getInstance().isFloodgatePlayer(uuid)}</li>
  *   <li>Geyser's default "." name prefix. Java usernames are
@@ -40,9 +44,15 @@ public final class BedrockDetector {
     public static boolean isBedrock(UUID uuid, String playerName,
                                     Supplier<ClassLoader> geyserLoader,
                                     Supplier<ClassLoader> floodgateLoader) {
+        if (uuid != null && isFloodgateUuid(uuid)) return true;
         if (uuid != null && viaGeyser(uuid, geyserLoader)) return true;
         if (uuid != null && viaFloodgate(uuid, floodgateLoader)) return true;
         return playerName != null && playerName.startsWith(".");
+    }
+
+    /** Floodgate's Bedrock UUID namespace: {@code 00000000-0000-0000-0009-…}. */
+    static boolean isFloodgateUuid(UUID uuid) {
+        return uuid.toString().startsWith("00000000-0000-0000-0009-");
     }
 
     private static boolean viaGeyser(UUID uuid, Supplier<ClassLoader> loader) {
