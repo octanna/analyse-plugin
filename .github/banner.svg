@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title">
+<title id="title">Analyse — Understand your players. Grow your server.</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#03232E"/>
+    <stop offset="100%" stop-color="#0B3D4F"/>
+  </linearGradient>
+  <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+    <path d="M42 0 H0 V42" fill="none" stroke="#0E4A5C" stroke-width="1" opacity="0.6"/>
+  </pattern>
+</defs>
+<rect width="1200" height="630" rx="18" fill="url(#bg)"/>
+<rect width="1200" height="630" rx="18" fill="url(#grid)"/>
+<!-- glow soft -->
+<circle cx="1050" cy="100" r="180" fill="#1E90FF" opacity="0.12"/>
+<circle cx="1050" cy="100" r="120" fill="#20C8B4" opacity="0.08"/>
+
+<!-- Logo mark -->
+<g transform="translate(60,44)">
+  <g transform="skewX(-18)">
+    <rect x="0" y="4" width="12" height="28" rx="2" fill="#2FB1E2"/>
+    <rect x="17" y="0" width="12" height="28" rx="2" fill="#2AB7DB"/>
+    <rect x="34" y="-4" width="12" height="28" rx="2" fill="#2DB1A6"/>
+    <rect x="51" y="-8" width="12" height="28" rx="2" fill="#3B82F6"/>
+  </g>
+  <text x="84" y="24" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial" font-size="28" font-weight="600" fill="white">Analyse</text>
+</g>
+
+<text x="60" y="185" font-family="Inter, system-ui, sans-serif" font-size="64" font-weight="800" fill="white" letter-spacing="-1.5">Understand your</text>
+<text x="60" y="252" font-family="Inter, system-ui, sans-serif" font-size="64" font-weight="800" fill="white" letter-spacing="-1.5">players. Grow</text>
+<text x="60" y="319" font-family="Inter, system-ui, sans-serif" font-size="64" font-weight="800" fill="white" letter-spacing="-1.5">your server.</text>
+
+<text x="60" y="545" font-family="Inter, system-ui, sans-serif" font-size="24" fill="#A8BAC4">Minecraft server analytics</text>
+
+<!-- Right card mock -->
+<g transform="translate(570,50)">
+  <rect x="0" y="0" width="570" height="532" rx="18" fill="white"/>
+  <!-- header -->
+  <rect x="0" y="0" width="570" height="56" rx="18" fill="white"/>
+  <rect x="0" y="28" width="570" height="28" fill="white"/>
+  <g transform="translate(16,14)">
+    <g transform="scale(0.6)">
+      <rect x="0" y="4" width="12" height="28" rx="2" fill="#2FB1E2"/>
+      <rect x="17" y="0" width="12" height="28" rx="2" fill="#2AB7DB"/>
+      <rect x="34" y="-4" width="12" height="28" rx="2" fill="#2DB1A6"/>
+      <rect x="51" y="-8" width="12" height="28" rx="2" fill="#3B82F6"/>
+    </g>
+    <text x="48" y="18" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#334155">Analyse</text>
+    <text x="110" y="18" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#94A3B8">/</text>
+    <text x="122" y="18" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#334155">Blockga.me</text>
+    <text x="195" y="18" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#64748B">⌄</text>
+  </g>
+  <!-- sidebar mock -->
+  <g transform="translate(20,70)">
+    <text x="0" y="8" font-family="Inter, sans-serif" font-size="9" font-weight="600" fill="#94A3B8">Monitor</text>
+    <g transform="translate(0,16)">
+      <rect x="0" y="0" width="120" height="26" rx="6" fill="#F1F5F9"/>
+      <text x="10" y="17" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Overview</text>
+    </g>
+    <g transform="translate(0,48)">
+      <text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Players</text>
+    </g>
+    <text x="0" y="86" font-family="Inter, sans-serif" font-size="9" font-weight="600" fill="#94A3B8">Understand</text>
+    <g transform="translate(0,92)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Retention</text></g>
+    <g transform="translate(0,120)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Insights</text></g>
+    <g transform="translate(0,148)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Events</text></g>
+    <g transform="translate(0,176)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Stats</text></g>
+    <text x="0" y="216" font-family="Inter, sans-serif" font-size="9" font-weight="600" fill="#94A3B8">Grow</text>
+    <g transform="translate(0,222)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Channels</text></g>
+    <g transform="translate(0,250)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Revenue</text></g>
+    <text x="0" y="290" font-family="Inter, sans-serif" font-size="9" font-weight="600" fill="#94A3B8">Manage</text>
+    <g transform="translate(0,296)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Team</text></g>
+    <g transform="translate(0,324)"><text x="10" y="15" font-family="Inter, sans-serif" font-size="13" fill="#64748B">Settings</text></g>
+  </g>
+  <!-- main content -->
+  <g transform="translate(150,70)">
+    <text x="0" y="0" font-family="Inter, sans-serif" font-size="18" font-weight="700" fill="#0F172A">Overview</text>
+    <!-- tiles -->
+    <g transform="translate(0,18)">
+      <rect x="0" y="0" width="118" height="68" rx="12" fill="white" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="10" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Peak online</text>
+      <text x="10" y="40" font-family="Inter, sans-serif" font-size="20" font-weight="800" fill="#0F172A">8,727</text>
+      <text x="82" y="16" font-family="Inter, sans-serif" font-size="10" font-weight="600" fill="#059669">▲ 8.5%</text>
+      <path d="M10 58 Q30 46 50 58 T90 58" fill="none" stroke="#2FB1E2" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(126,18)">
+      <rect x="0" y="0" width="118" height="68" rx="12" fill="white" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="10" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">New players</text>
+      <text x="10" y="40" font-family="Inter, sans-serif" font-size="20" font-weight="800" fill="#0F172A">516</text>
+      <text x="74" y="16" font-family="Inter, sans-serif" font-size="10" font-weight="600" fill="#059669">▲ 7.1%</text>
+      <path d="M10 58 Q30 52 50 58 T90 58" fill="none" stroke="#CBD5E1" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(252,18)">
+      <rect x="0" y="0" width="118" height="68" rx="12" fill="white" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="10" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">D7 retention</text>
+      <text x="10" y="40" font-family="Inter, sans-serif" font-size="20" font-weight="800" fill="#0F172A">53.2%</text>
+    </g>
+    <!-- chart -->
+    <g transform="translate(0,98)">
+      <rect x="0" y="0" width="370" height="180" rx="12" fill="#F0F9FF" stroke="#E0F2FE" stroke-width="1"/>
+      <text x="10" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Peak online, last 14 days — Previous 14 days</text>
+      <path d="M10 130 C 40 90, 70 80, 100 90 S 160 60, 200 110 S 260 80, 310 50 S 360 70, 360 60" fill="none" stroke="#2FB1E2" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M10 130 C 40 95, 70 85, 100 95 S 160 65, 200 115 S 260 85, 310 55 S 360 75, 360 65" fill="none" stroke="#CBD5E1" stroke-width="2" stroke-dasharray="4 4" opacity="0.7"/>
+      <g font-family="Inter, sans-serif" font-size="8" fill="#94A3B8">
+        <text x="10" y="168">Sep 26</text><text x="170" y="168">Sep 29</text><text x="330" y="168">Oct 2</text>
+      </g>
+    </g>
+    <!-- online now + latest -->
+    <g transform="translate(0,290)">
+      <rect x="0" y="0" width="178" height="110" rx="12" fill="white" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Online now</text>
+      <text x="140" y="16" font-family="Inter, sans-serif" font-size="9" fill="#94A3B8">Updates every 2s</text>
+      <text x="12" y="48" font-family="Inter, sans-serif" font-size="24" font-weight="800" fill="#0F172A">3,419</text>
+      <text x="12" y="82" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Players on the server, last 80 seconds</text>
+    </g>
+    <g transform="translate(186,290)">
+      <rect x="0" y="0" width="184" height="110" rx="12" fill="white" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="12" y="16" font-family="Inter, sans-serif" font-size="11" fill="#64748B">Latest activity</text>
+      <text x="12" y="34" font-family="Inter, sans-serif" font-size="11" fill="#334155">Jeb_ bought MVP Rank (30d)</text>
+      <text x="12" y="48" font-family="Inter, sans-serif" font-size="10" fill="#94A3B8">2h ago</text>
+      <text x="12" y="68" font-family="Inter, sans-serif" font-size="11" fill="#334155">New player joined from tiktok</text>
+      <text x="12" y="82" font-family="Inter, sans-serif" font-size="10" fill="#94A3B8">14m ago</text>
+    </g>
+  </g>
+</g>
+</svg>

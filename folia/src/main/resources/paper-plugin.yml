@@ -1,0 +1,12 @@
+name: "Analyse"
+version: "0.1.0"
+main: "net.analyse.folia.AnalyseFoliaPlugin"
+api-version: "1.21"
+author: "Analyse"
+description: "Analyse analytics for Folia — regionized multithreading aware."
+website: "https://analyse.net"
+folia-supported: true
+permissions:
+  analyse.admin:
+    description: "Manage the Analyse plugin (link keys, reload, events, status, update checks)"
+    default: op

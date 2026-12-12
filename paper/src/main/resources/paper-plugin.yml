@@ -1,0 +1,11 @@
+name: "Analyse"
+version: "0.1.0"
+main: "net.analyse.paper.AnalysePaperPlugin"
+api-version: "1.21"
+author: "Analyse"
+description: "Minecraft player analytics — tracks join/quit/session and custom stats without opening ports."
+website: "https://analyse.net"
+permissions:
+  analyse.admin:
+    description: "Manage the Analyse plugin (link keys, reload, events, status, update checks)"
+    default: op

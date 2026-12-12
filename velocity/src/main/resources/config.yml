@@ -1,0 +1,15 @@
+# Analyse — Velocity proxy plugin
+api-key: ""
+endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+batch-interval-seconds: 10
+max-batch-size: 100
+log-level: "INFO"
+# Send the player's IP so the dashboard can show their country.
+# Only the country code is stored; the IP is discarded.
+send-ip-for-country: true
+# Forward sessions to backends via plugin message channel
+forward-to-backends: true
+update-check:
+  enabled: true
+  period-hours: 24
+  notify-on-join: true

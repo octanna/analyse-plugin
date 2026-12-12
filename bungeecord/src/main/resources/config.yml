@@ -1,0 +1,22 @@
+# Analyse — BungeeCord proxy plugin
+# Get your key from https://analyse.mechobliterate.com/dashboard/settings
+api-key: ""
+# Must be https — no ports need opening, all traffic is outbound
+endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+# Flush every N seconds for stats/heartbeat; joins/quits call flushSoon() within ~1s
+batch-interval-seconds: 10
+# Max events per POST (larger = fewer requests)
+max-batch-size: 100
+# Log level: INFO | DEBUG
+log-level: "INFO"
+# Send the player's IP so the dashboard can show their country.
+# Only the country code is stored; the IP is discarded.
+send-ip-for-country: true
+# Referrer code auto-tagged to new joins (e.g. from /analyse referrer <code>)
+default-referrer: ""
+# Update checker — checks GitHub Releases octanna/Analyse for new builds
+# Public repo, no token needed. Checks on enable + every period-hours.
+update-check:
+  enabled: true
+  period-hours: 24
+  notify-on-join: true
