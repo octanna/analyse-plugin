@@ -32,7 +32,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     private FoliaPlayerListener listener;
     private String serverId;
     private String pluginType = "folia";
-    private String pluginVersion = "0.1.0";
+    private String pluginVersion = "0.2.0";
     private Logger log;
     private Map<String, Instant> joinTimes = new ConcurrentHashMap<>();
     private ScheduledExecutorService scheduler;

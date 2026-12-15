@@ -41,7 +41,7 @@ public class AnalyseBungeePlugin extends Plugin {
     private String serverId;
     private final Map<String, Instant> joinTimes = new ConcurrentHashMap<>();
     private String pluginType = "bungeecord";
-    private String pluginVersion = "0.1.0";
+    private String pluginVersion = "0.2.0";
     private UpdateChecker updateChecker;
     private Logger log;
 

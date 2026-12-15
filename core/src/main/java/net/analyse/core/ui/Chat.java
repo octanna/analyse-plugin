@@ -40,7 +40,7 @@ public final class Chat {
         );
     }
 
-    public static String help(String pluginType) { return String.join("\n", helpLines("0.1.0")); }
+    public static String help(String pluginType) { return String.join("\n", helpLines("0.2.0")); }
 
     /** Escape MiniMessage tag-openers in externally-sourced values (config endpoint, GitHub release fields). */
     private static String esc(String s) {

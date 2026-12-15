@@ -23,7 +23,7 @@ public class AnalyseCommand implements BasicCommand {
         CommandSender sender = source.getSender();
 
         if (args.length == 0) {
-            for (String line : Chat.helpLines("0.1.0")) sender.sendMessage(MM.deserialize(line));
+            for (String line : Chat.helpLines("0.2.0")) sender.sendMessage(MM.deserialize(line));
             return;
         }
         switch (args[0].toLowerCase()) {

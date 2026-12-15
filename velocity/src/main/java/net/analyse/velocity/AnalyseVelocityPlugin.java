@@ -29,7 +29,7 @@ import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.1.0",
+@Plugin(id = "analyse", name = "Analyse", version = "0.2.0",
         description = "Analyse proxy analytics — tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://analyse.net")
 public class AnalyseVelocityPlugin {
@@ -43,7 +43,7 @@ public class AnalyseVelocityPlugin {
     private String serverId;
     private ConcurrentHashMap<String, Instant> joinTimes = new ConcurrentHashMap<>();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.1.0";
+    private String pluginVersion = "0.2.0";
     private UpdateChecker updateChecker;
 
     @Inject
@@ -104,6 +104,7 @@ public class AnalyseVelocityPlugin {
         ev.player = toPlayer(p);
         ev.serverId = serverId;
         ev.occurredAt = Instant.now();
+        ev.referrer = net.analyse.core.util.Referrers.pick(p.getVirtualHost().orElse(null), config.getDefaultReferrer());
         ev.isNew = false; // Velocity doesn't know hasPlayedBefore — backend can enrich
         queue.offer(ev);
         flushSoon();
@@ -226,7 +227,7 @@ public class AnalyseVelocityPlugin {
             var src = invocation.source();
             var args = invocation.arguments();
             if (args.length == 0) {
-                for (String line : Chat.helpLines("0.1.0")) src.sendMessage(MiniMessage.miniMessage().deserialize(line));
+                for (String line : Chat.helpLines("0.2.0")) src.sendMessage(MiniMessage.miniMessage().deserialize(line));
                 return;
             }
             String sub = args[0].toLowerCase();

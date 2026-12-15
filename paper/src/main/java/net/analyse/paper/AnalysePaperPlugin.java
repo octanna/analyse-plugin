@@ -29,7 +29,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     private ReadCache readCache;
     private String serverId;
     private String pluginType = "paper";
-    private String pluginVersion = "0.1.0";
+    private String pluginVersion = "0.2.0";
     private final Logger log = getLogger();
     private UpdateChecker updateChecker;
 
