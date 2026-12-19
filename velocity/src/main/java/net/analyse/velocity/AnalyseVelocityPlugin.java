@@ -105,6 +105,7 @@ public class AnalyseVelocityPlugin {
         ev.serverId = serverId;
         ev.occurredAt = Instant.now();
         ev.referrer = net.analyse.core.util.Referrers.pick(p.getVirtualHost().orElse(null), config.getDefaultReferrer());
+        ev.referrerReason = net.analyse.core.util.Referrers.unknownReason(p.getVirtualHost().orElse(null), config.getDefaultReferrer());
         ev.isNew = false; // Velocity doesn't know hasPlayedBefore — backend can enrich
         queue.offer(ev);
         flushSoon();

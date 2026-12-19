@@ -40,6 +40,7 @@ public class PlayerListener implements Listener {
         ev.serverId = plugin.getServerId();
         ev.occurredAt = Instant.now();
         ev.referrer = net.analyse.core.util.Referrers.pick(player.getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
+        ev.referrerReason = net.analyse.core.util.Referrers.unknownReason(player.getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
         ev.isNew = !player.hasPlayedBefore();
         plugin.getQueue().offer(ev);
         // Fast-path: surface joins in ~1s instead of waiting for the next 30s batch.

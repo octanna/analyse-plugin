@@ -34,6 +34,7 @@ public class BungeePlayerListener implements Listener {
         ev.serverId = plugin.getServerId();
         ev.occurredAt = Instant.now();
         ev.referrer = net.analyse.core.util.Referrers.pick(p.getPendingConnection().getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
+        ev.referrerReason = net.analyse.core.util.Referrers.unknownReason(p.getPendingConnection().getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
         ev.isNew = false; // BungeeCord doesn't know hasPlayedBefore — backend can enrich
         plugin.getQueue().offer(ev);
         plugin.flushSoon();

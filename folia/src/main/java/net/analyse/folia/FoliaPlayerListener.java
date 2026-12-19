@@ -31,6 +31,7 @@ public class FoliaPlayerListener implements Listener {
         ev.serverId = plugin.getServerId();
         ev.occurredAt = Instant.now();
         ev.referrer = net.analyse.core.util.Referrers.pick(p.getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
+        ev.referrerReason = net.analyse.core.util.Referrers.unknownReason(p.getVirtualHost(), plugin.getAnalyseConfig().getDefaultReferrer());
         ev.isNew = !p.hasPlayedBefore();
         plugin.getQueue().offer(ev);
         plugin.flushSoon();

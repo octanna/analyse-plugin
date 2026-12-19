@@ -8,6 +8,10 @@ public class PlayerJoinEvent extends IngestEvent {
     @JsonProperty("referrer")
     public String referrer;
 
+    /** Why referrer is null: "ip", "localhost" or "missing". Omitted when a referrer is set. */
+    @JsonProperty("referrer_reason")
+    public String referrerReason;
+
     @JsonProperty("is_new")
     public Boolean isNew;
 

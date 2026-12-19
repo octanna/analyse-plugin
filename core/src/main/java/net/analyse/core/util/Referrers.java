@@ -18,6 +18,28 @@ public final class Referrers {
         return defaultReferrer == null || defaultReferrer.isBlank() ? null : defaultReferrer.trim();
     }
 
+    /**
+     * Why no channel could be named for this join: "ip" (player joined by IP
+     * address), "localhost" (internal or proxied connection) or "missing" (no
+     * address available). Null when a hostname or default referrer was used.
+     */
+    public static String unknownReason(InetSocketAddress virtualHost, String defaultReferrer) {
+        if (pick(virtualHost, defaultReferrer) != null) return null;
+        return reasonFor(virtualHost == null ? null : virtualHost.getHostString());
+    }
+
+    static String reasonFor(String raw) {
+        if (raw == null) return "missing";
+        String h = raw;
+        int nul = h.indexOf('\0');
+        if (nul >= 0) h = h.substring(0, nul);
+        h = h.trim().toLowerCase(Locale.ROOT);
+        if (h.isEmpty()) return "missing";
+        if (h.equals("localhost")) return "localhost";
+        if (h.matches("[0-9.]+(:\\d+)?") || h.contains(":")) return "ip";
+        return "missing";
+    }
+
     static String normalise(String raw) {
         if (raw == null) return null;
         String h = raw;
