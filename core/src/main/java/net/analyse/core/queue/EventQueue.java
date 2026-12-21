@@ -30,7 +30,7 @@ public class EventQueue {
         if (!queue.offer(e)) {
             dropped.incrementAndGet();
             if (dropped.get() % 100 == 0 && log != null) {
-                log.warning("Analyse queue full — dropped " + dropped.get() + " events (capacity " + queue.remainingCapacity() + ")");
+                log.warning("Analyse: too many events waiting to send. " + dropped.get() + " events dropped.");
             }
         }
     }

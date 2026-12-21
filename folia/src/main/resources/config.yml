@@ -1,4 +1,4 @@
-# Analyse — Folia plugin
+# Analyse for Folia
 endpoint: "https://useanalyse.com/api/v1/ingest"
 api-key: ""
 batch-interval-seconds: 10

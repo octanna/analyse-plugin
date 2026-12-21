@@ -44,7 +44,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Not initialised");
                     return;
                 }
-                AnalyseBungeePlugin.send(sender, Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount()));
+                AnalyseBungeePlugin.send(sender, Chat.statusLine(cfg.isConfigured(), q.droppedCount()));
                 var http = plugin.getHttpClient();
                 if (http != null && http.getDroppedCustomEvents() > 0) {
                     AnalyseBungeePlugin.send(sender, "  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents()));
@@ -75,7 +75,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     } else if (uc.latestRelease() != null) {
                         AnalyseBungeePlugin.send(sender, "  " + Chat.upToDate(uc.currentVersion()));
                     } else {
-                        AnalyseBungeePlugin.send(sender, Chat.RED + "✕ No release info (offline or no releases yet).");
+                        AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Couldn't check for updates.");
                     }
                 }, 0L, TimeUnit.SECONDS);
             }

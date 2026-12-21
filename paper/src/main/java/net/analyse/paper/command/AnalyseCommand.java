@@ -35,7 +35,7 @@ public class AnalyseCommand implements BasicCommand {
                 var q = plugin.getQueue();
                 var cfg = plugin.getAnalyseConfig();
                 // header omitted for simplicity — status shows single summary line
-                sender.sendMessage(MM.deserialize(Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount())));
+                sender.sendMessage(MM.deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
                 var http = plugin.getHttpClient();
                 if (http != null && http.getDroppedCustomEvents() > 0) {
                     sender.sendMessage(MM.deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
@@ -49,7 +49,7 @@ public class AnalyseCommand implements BasicCommand {
                         sender.sendMessage(MM.deserialize("  " + Chat.upToDate(plugin.getPluginVersion())));
                     }
                     if (uc.isStale(cfg.getUpdateCheckPeriodHours())) {
-                        sender.sendMessage(MM.deserialize(Chat.GREY + "  update check stale — " + Chat.WHITE + "/analyse update"));
+                        sender.sendMessage(MM.deserialize(Chat.GREY + "  Couldn't check for updates. Try " + Chat.WHITE + "/analyse update"));
                     }
                 }
             }
@@ -72,7 +72,7 @@ public class AnalyseCommand implements BasicCommand {
                     } else if (uc.latestRelease() != null) {
                         sender.sendMessage(MM.deserialize("  " + Chat.upToDate(plugin.getPluginVersion())));
                     } else {
-                        sender.sendMessage(MM.deserialize(Chat.RED + "✕ No release info (offline or no releases yet)."));
+                        sender.sendMessage(MM.deserialize(Chat.RED + "✕ Couldn't check for updates."));
                     }
                 });
             }

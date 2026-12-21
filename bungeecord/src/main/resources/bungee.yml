@@ -2,7 +2,7 @@ name: Analyse
 main: net.analyse.bungeecord.AnalyseBungeePlugin
 version: 0.2.0
 author: Analyse
-description: "Minecraft player analytics — tracks proxy join/quit/session without opening ports."
+description: "Player analytics for BungeeCord proxies. Tracks joins and sessions without opening ports."
 website: "https://useanalyse.com"
 softDepends:
   - Geyser-BungeeCord

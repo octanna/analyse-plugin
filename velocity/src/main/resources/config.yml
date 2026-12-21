@@ -1,4 +1,4 @@
-# Analyse — Velocity proxy plugin
+# Analyse for Velocity proxies
 api-key: ""
 endpoint: "https://useanalyse.com/api/v1/ingest"
 batch-interval-seconds: 10
@@ -7,7 +7,7 @@ log-level: "INFO"
 # Send the player's IP so the dashboard can show their country.
 # Only the country code is stored; the IP is discarded.
 send-ip-for-country: true
-# Forward sessions to backends via plugin message channel
+# Share player sessions with your backend servers
 forward-to-backends: true
 update-check:
   enabled: true

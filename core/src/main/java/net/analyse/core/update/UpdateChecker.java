@@ -79,7 +79,7 @@ public class UpdateChecker {
                 return false;
             }
             if (resp.code() == 403) {
-                log.fine("Analyse update check rate-limited (403) — will retry in next period");
+                log.fine("Analyse update check rate-limited (403). Will retry next period.");
                 checkFailed = true;
                 return isUpdateAvailable();
             }

@@ -48,6 +48,7 @@ public class AnalyseBungeePlugin extends Plugin {
     @Override
     public void onEnable() {
         log = getLogger();
+        pluginVersion = getDescription().getVersion();
         try {
             Files.createDirectories(getDataFolder().toPath());
         } catch (IOException ignored) {
@@ -60,7 +61,7 @@ public class AnalyseBungeePlugin extends Plugin {
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
 
         if (!config.isConfigured()) {
-            log.warning("Analyse (BungeeCord): api-key not set — get one at https://useanalyse.com/dashboard/settings");
+            log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
         }
 
         listener = new BungeePlayerListener(this);
@@ -80,7 +81,8 @@ public class AnalyseBungeePlugin extends Plugin {
             }, config.getUpdateCheckPeriodHours(), config.getUpdateCheckPeriodHours(), TimeUnit.HOURS);
         }
 
-        log.info("Analyse BungeeCord enabled (server-id=" + serverId + ")");
+        log.info("Analyse enabled");
+        log.fine("Analyse server-id=" + serverId);
     }
 
     @Override

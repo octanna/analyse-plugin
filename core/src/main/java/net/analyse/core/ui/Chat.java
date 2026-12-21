@@ -32,30 +32,30 @@ public final class Chat {
     public static List<String> helpLines(String version) {
         // Simplest: one line per command, no header/footer, no dash/box
         return List.of(
-            BLUE_LIGHT + "/analyse status" + WHITE + "  " + GREY + "queue version update",
-            BLUE_LIGHT + "/analyse update" + WHITE + "  " + GREY + "check for new jar",
+            BLUE_LIGHT + "/analyse status" + WHITE + "  " + GREY + "connection and version",
+            BLUE_LIGHT + "/analyse update" + WHITE + "  " + GREY + "check for updates",
             BLUE_LIGHT + "/analyse link" + WHITE + "  " + GREY + "set API key",
             BLUE_LIGHT + "/analyse reload" + WHITE + "  " + GREY + "reload config",
-            BLUE_LIGHT + "/analyse event" + WHITE + "  " + GREY + "send custom stat"
+            BLUE_LIGHT + "/analyse event" + WHITE + "  " + GREY + "send a custom event"
         );
     }
 
-    public static String help(String pluginType) { return String.join("\n", helpLines("0.2.0")); }
+    public static String help(String version) { return String.join("\n", helpLines(version)); }
 
     /** Escape MiniMessage tag-openers in externally-sourced values (config endpoint, GitHub release fields). */
     private static String esc(String s) {
         return s == null ? "" : s.replace("\\", "\\\\").replace("<", "\\<");
     }
 
-    public static String statusLine(String serverId, boolean configured, String endpoint, int qsize, int qcap, long dropped) {
-        // One line, no dots/separators, no bar, no dash – plugin feedback stays readable
+    public static String statusLine(boolean configured, long dropped) {
+        // One line: online/offline, plus dropped events only when there are any.
         String state = configured ? GREEN + "online" : RED + "offline";
-        return WHITE + esc(serverId.substring(0, Math.min(8, serverId.length()))) + GREY + " | " + state + GREY + " | " + WHITE + esc(endpoint.replace("https://", "")) + GREY + " | queue " + WHITE + qsize + "/" + qcap + GREY + " dropped " + dropped;
+        return dropped > 0 ? state + GREY + "  " + dropped + " events dropped" : state;
     }
 
     /** Shown by /analyse status when the server dropped custom events (Free plan). */
     public static String customEventsRequirePro(int dropped) {
-        return ORANGE + "⚠ Custom events require Pro  " + GREY + dropped + " dropped — useanalyse.com/pricing";
+        return ORANGE + "⚠ Custom events require Pro  " + GREY + dropped + " dropped. See useanalyse.com/pricing";
     }
 
     public static String updateAvailable(String cur, String next, String url) {

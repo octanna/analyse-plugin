@@ -3,7 +3,7 @@ version: "0.2.0"
 main: "net.analyse.paper.AnalysePaperPlugin"
 api-version: "1.21"
 author: "Analyse"
-description: "Minecraft player analytics — tracks join/quit/session and custom stats without opening ports."
+description: "Player analytics for Minecraft servers. Tracks joins, sessions and custom events without opening ports."
 website: "https://useanalyse.com"
 dependencies:
   server:

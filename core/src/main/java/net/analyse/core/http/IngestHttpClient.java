@@ -81,7 +81,7 @@ public class IngestHttpClient {
 
     public boolean send(BatchEnvelope envelope) {
         if (apiKey == null || apiKey.isBlank()) {
-            log.warning("Analyse: no api-key set — events queued but not sent. Get one at https://useanalyse.com/dashboard/settings");
+            log.warning("Analyse: api-key not set, so no data is sent. Get one at https://useanalyse.com/dashboard/settings");
             return false;
         }
         envelope.pluginType = pluginType;
@@ -111,18 +111,21 @@ public class IngestHttpClient {
                     if (code >= 400 && code < 500) {
                         // 4xx: drop — config error, not retryable
                         String msg = resp.peekBody(2048).string();
-                        log.warning("Analyse ingest rejected (" + code + ") batch " + envelope.batchId + ": " + msg);
+                        log.warning("Analyse: the server rejected the data (" + code + "). Check your api-key.");
+                        log.fine("Analyse ingest rejected (" + code + ") batch " + envelope.batchId + ": " + msg);
                         return false;
                     }
                     // 5xx: retry with backoff
                     if (attempt >= 3) {
-                        log.warning("Analyse ingest failed after retries (" + code + ") batch " + envelope.batchId);
+                        log.warning("Analyse: couldn't send data (" + code + "). Will try again.");
+                        log.fine("Analyse ingest failed after retries (" + code + ") batch " + envelope.batchId);
                         return false;
                     }
                 }
             } catch (IOException e) {
                 if (attempt >= 3) {
-                    log.warning("Analyse ingest network error batch " + envelope.batchId + ": " + e.getMessage());
+                    log.warning("Analyse: couldn't reach useanalyse.com. Will try again.");
+                    log.fine("Analyse ingest network error batch " + envelope.batchId + ": " + e.getMessage());
                     return false;
                 }
                 log.finer("Analyse ingest retry " + attempt + ": " + e.getMessage());
@@ -152,7 +155,7 @@ public class IngestHttpClient {
         int previous = this.droppedCustomEvents;
         this.droppedCustomEvents = dropped;
         if (dropped > 0 && previous == 0) {
-            log.warning("Analyse: " + dropped + " custom event(s) dropped by the server — custom events require a Pro plan. Run /analyse status for details.");
+            log.warning("Analyse: " + dropped + " custom event(s) dropped. Custom events require a Pro plan. Run /analyse status for details.");
         }
     }
 

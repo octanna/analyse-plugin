@@ -3,7 +3,7 @@ version: "0.2.0"
 main: "net.analyse.folia.AnalyseFoliaPlugin"
 api-version: "1.21"
 author: "Analyse"
-description: "Analyse analytics for Folia — regionized multithreading aware."
+description: "Player analytics for Folia servers."
 website: "https://useanalyse.com"
 folia-supported: true
 permissions:

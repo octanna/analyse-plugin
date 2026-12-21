@@ -43,11 +43,12 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         INSTANCE = this;
         log = getLogger();
         saveDefaultConfig();
+        pluginVersion = getPluginMeta().getVersion();
         serverId = resolveServerId();
         loadConfig();
 
         if (!config.isConfigured()) {
-            log.warning("Analyse (Folia): api-key not set — get one at https://useanalyse.com/dashboard/settings");
+            log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
         }
 
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);
@@ -55,7 +56,6 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
 
         listener = new FoliaPlayerListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
-        log.info("Analyse Folia listener registered");
 
         registerCommand("analyse", new AnalyseCommand(this));
 
@@ -71,7 +71,8 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
             }, config.getUpdateCheckPeriodHours(), config.getUpdateCheckPeriodHours(), TimeUnit.HOURS);
         }
 
-        log.info("Analyse Folia enabled (server-id=" + serverId + ")");
+        log.info("Analyse enabled");
+        log.fine("Analyse server-id=" + serverId);
     }
 
     @Override
@@ -163,6 +164,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     public EventQueue getQueue() { return queue; }
     public IngestHttpClient getHttpClient() { return http; }
     public String getServerId() { return serverId; }
+    public String getPluginVersion() { return pluginVersion; }
     public UpdateChecker getUpdateChecker() { return updateChecker; }
     public void reloadAnalyseConfig() { loadConfig(); queue = new net.analyse.core.queue.EventQueue(10000, config.getMaxBatchSize(), log); var oldHttp = http; http = new net.analyse.core.http.IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log); http.copyDroppedFrom(oldHttp); }
 

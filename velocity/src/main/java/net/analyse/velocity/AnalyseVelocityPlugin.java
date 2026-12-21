@@ -30,7 +30,7 @@ import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
 @Plugin(id = "analyse", name = "Analyse", version = "0.2.0",
-        description = "Analyse proxy analytics — tracks sessions without opening ports.",
+        description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
     private final ProxyServer proxy;
@@ -57,13 +57,15 @@ public class AnalyseVelocityPlugin {
     public void onProxyInitialize(com.velocitypowered.api.event.proxy.ProxyInitializeEvent e) {
         try {
             Files.createDirectories(dataDirectory);
+            pluginVersion = proxy.getPluginManager().fromInstance(this)
+                    .flatMap(c -> c.getDescription().getVersion()).orElse(pluginVersion);
             serverId = resolveServerId();
             loadConfig();
             queue = new EventQueue(10000, config.getMaxBatchSize(), log);
             http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
 
             if (!config.isConfigured()) {
-                log.warning("Analyse (Velocity): api-key not set — get one at https://useanalyse.com/dashboard/settings");
+                log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
             }
 
             // flush scheduler — Velocity scheduler is async by default
@@ -84,7 +86,8 @@ public class AnalyseVelocityPlugin {
             }
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
-            log.info("Analyse Velocity enabled (server-id=" + serverId + ")");
+            log.info("Analyse enabled");
+            log.fine("Analyse server-id=" + serverId);
         } catch (IOException ex) {
             log.severe("Analyse Velocity failed to init: " + ex.getMessage());
         }
@@ -228,7 +231,7 @@ public class AnalyseVelocityPlugin {
             var src = invocation.source();
             var args = invocation.arguments();
             if (args.length == 0) {
-                for (String line : Chat.helpLines("0.2.0")) src.sendMessage(MiniMessage.miniMessage().deserialize(line));
+                for (String line : Chat.helpLines(plugin.pluginVersion)) src.sendMessage(MiniMessage.miniMessage().deserialize(line));
                 return;
             }
             String sub = args[0].toLowerCase();
@@ -239,7 +242,7 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Not initialised"));
                     return;
                 }
-                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount())));
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
                 if (plugin.http != null && plugin.http.getDroppedCustomEvents() > 0) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(plugin.http.getDroppedCustomEvents())));
                 }

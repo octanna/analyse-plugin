@@ -23,7 +23,7 @@ public class AnalyseCommand implements BasicCommand {
         CommandSender sender = source.getSender();
 
         if (args.length == 0) {
-            for (String line : Chat.helpLines("0.2.0")) sender.sendMessage(MM.deserialize(line));
+            for (String line : Chat.helpLines(plugin.getPluginVersion())) sender.sendMessage(MM.deserialize(line));
             return;
         }
         switch (args[0].toLowerCase()) {
@@ -36,7 +36,7 @@ public class AnalyseCommand implements BasicCommand {
                 var cfg = plugin.getAnalyseConfig();
                 // simplified status – single line
 
-                sender.sendMessage(MM.deserialize(Chat.statusLine(plugin.getServerId(), cfg.isConfigured(), cfg.getEndpoint(), q.size(), q.capacity(), q.droppedCount())));
+                sender.sendMessage(MM.deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
                 var http = plugin.getHttpClient();
                 if (http != null && http.getDroppedCustomEvents() > 0) {
                     sender.sendMessage(MM.deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
@@ -60,7 +60,7 @@ public class AnalyseCommand implements BasicCommand {
                     boolean has = uc.checkForUpdates();
                     if (has && uc.latestRelease() != null) sender.sendMessage(MM.deserialize("  " + Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
                     else if (uc.latestRelease() != null) sender.sendMessage(MM.deserialize("  " + Chat.upToDate(uc.currentVersion())));
-                    else sender.sendMessage(MM.deserialize(Chat.RED + "✕ No release info (offline or no releases yet)."));
+                    else sender.sendMessage(MM.deserialize(Chat.RED + "✕ Couldn't check for updates."));
                 });
             }
             case "reload" -> {
