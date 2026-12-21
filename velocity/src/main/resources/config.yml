@@ -1,6 +1,6 @@
 # Analyse — Velocity proxy plugin
 api-key: ""
-endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+endpoint: "https://useanalyse.com/api/v1/ingest"
 batch-interval-seconds: 10
 max-batch-size: 100
 log-level: "INFO"

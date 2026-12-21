@@ -47,7 +47,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         loadConfig();
 
         if (!config.isConfigured()) {
-            log.warning("Analyse (Folia): api-key not set — get one at https://analyse.mechobliterate.com/dashboard/settings");
+            log.warning("Analyse (Folia): api-key not set — get one at https://useanalyse.com/dashboard/settings");
         }
 
         queue = new EventQueue(10000, config.getMaxBatchSize(), log);

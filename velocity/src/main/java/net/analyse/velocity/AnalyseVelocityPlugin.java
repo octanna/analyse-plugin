@@ -31,7 +31,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 
 @Plugin(id = "analyse", name = "Analyse", version = "0.2.0",
         description = "Analyse proxy analytics — tracks sessions without opening ports.",
-        authors = {"Analyse"}, url = "https://analyse.net")
+        authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
     private final ProxyServer proxy;
     private final Logger log;
@@ -63,7 +63,7 @@ public class AnalyseVelocityPlugin {
             http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
 
             if (!config.isConfigured()) {
-                log.warning("Analyse (Velocity): api-key not set — get one at https://analyse.mechobliterate.com/dashboard/settings");
+                log.warning("Analyse (Velocity): api-key not set — get one at https://useanalyse.com/dashboard/settings");
             }
 
             // flush scheduler — Velocity scheduler is async by default

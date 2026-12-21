@@ -1,5 +1,5 @@
 # Analyse — Folia plugin
-endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+endpoint: "https://useanalyse.com/api/v1/ingest"
 api-key: ""
 batch-interval-seconds: 10
 max-batch-size: 100

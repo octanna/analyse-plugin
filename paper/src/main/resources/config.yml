@@ -1,8 +1,8 @@
 # Analyse — Paper/Spigot/Purpur plugin
-# Get your key from https://analyse.mechobliterate.com/dashboard/settings
+# Get your key from https://useanalyse.com/dashboard/settings
 api-key: ""
 # Must be https — no ports need opening, all traffic is outbound
-endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+endpoint: "https://useanalyse.com/api/v1/ingest"
 # Flush every N seconds for stats/heartbeat; joins/quits call flushSoon() within ~1s
 batch-interval-seconds: 10
 # Max events per POST (larger = fewer requests)

@@ -81,7 +81,7 @@ public class IngestHttpClient {
 
     public boolean send(BatchEnvelope envelope) {
         if (apiKey == null || apiKey.isBlank()) {
-            log.warning("Analyse: no api-key set — events queued but not sent. Get one at https://analyse.mechobliterate.com/dashboard/settings");
+            log.warning("Analyse: no api-key set — events queued but not sent. Get one at https://useanalyse.com/dashboard/settings");
             return false;
         }
         envelope.pluginType = pluginType;

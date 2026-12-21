@@ -2,7 +2,7 @@ package net.analyse.core.model;
 
 public class AnalyseConfig {
     private String apiKey = "";
-    private String endpoint = "https://analyse.mechobliterate.com/api/v1/ingest";
+    private String endpoint = "https://useanalyse.com/api/v1/ingest";
     private int batchIntervalSeconds = 10;
     private int maxBatchSize = 100;
     private String logLevel = "INFO";

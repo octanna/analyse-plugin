@@ -3,7 +3,7 @@ main: net.analyse.bungeecord.AnalyseBungeePlugin
 version: 0.2.0
 author: Analyse
 description: "Minecraft player analytics — tracks proxy join/quit/session without opening ports."
-website: "https://analyse.net"
+website: "https://useanalyse.com"
 softDepends:
   - Geyser-BungeeCord
   - floodgate

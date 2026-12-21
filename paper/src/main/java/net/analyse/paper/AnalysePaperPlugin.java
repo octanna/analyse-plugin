@@ -42,7 +42,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
         loadConfig();
 
         if (!config.isConfigured()) {
-            log.warning("Analyse: api-key not set. Get one at https://analyse.mechobliterate.com/dashboard/settings and put it in config.yml");
+            log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings and put it in config.yml");
             log.warning("Analyse: events will be queued locally until configured. No data is sent until you set a key.");
         }
 

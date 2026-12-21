@@ -34,11 +34,11 @@ All four flush **every 10s** (heartbeat `online[]` even when empty) **plus** a `
 
 1. **Drop the jar** into `plugins/` (Paper/Folia) or Velocity `plugins/`.
 2. **Start once** to generate `plugins/Analyse/config.yml` + `server-id.txt`.
-3. **Get your key** at [analyse.mechobliterate.com/dashboard/settings](https://analyse.mechobliterate.com/dashboard/settings) (shown once — store it).
+3. **Get your key** at [useanalyse.com/dashboard/settings](https://useanalyse.com/dashboard/settings) (shown once — store it).
    ```yaml
    # plugins/Analyse/config.yml
    api-key: "av_live_…"
-   endpoint: "https://analyse.mechobliterate.com/api/v1/ingest"
+   endpoint: "https://useanalyse.com/api/v1/ingest"
    batch-interval-seconds: 10
    update-check:
      enabled: true
@@ -72,7 +72,7 @@ Tab-completes `status`/`update`/`link`/`reload`/`event` on the first arg and onl
 
 *Status* is a single line:
 ```
-71fd06d7 | online | analyse.mechobliterate.com/api/v1/ingest | queue 0/10000 dropped 0
+71fd06d7 | online | useanalyse.com/api/v1/ingest | queue 0/10000 dropped 0
 ```
 Same output for Paper/Folia/Velocity (MiniMessage).
 

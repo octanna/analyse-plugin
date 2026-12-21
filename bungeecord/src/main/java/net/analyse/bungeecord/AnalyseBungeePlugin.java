@@ -60,7 +60,7 @@ public class AnalyseBungeePlugin extends Plugin {
         http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
 
         if (!config.isConfigured()) {
-            log.warning("Analyse (BungeeCord): api-key not set — get one at https://analyse.mechobliterate.com/dashboard/settings");
+            log.warning("Analyse (BungeeCord): api-key not set — get one at https://useanalyse.com/dashboard/settings");
         }
 
         listener = new BungeePlayerListener(this);

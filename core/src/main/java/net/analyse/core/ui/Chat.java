@@ -55,7 +55,7 @@ public final class Chat {
 
     /** Shown by /analyse status when the server dropped custom events (Free plan). */
     public static String customEventsRequirePro(int dropped) {
-        return ORANGE + "⚠ Custom events require Pro  " + GREY + dropped + " dropped — analyse.net/pricing";
+        return ORANGE + "⚠ Custom events require Pro  " + GREY + dropped + " dropped — useanalyse.com/pricing";
     }
 
     public static String updateAvailable(String cur, String next, String url) {

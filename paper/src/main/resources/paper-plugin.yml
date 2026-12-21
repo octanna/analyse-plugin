@@ -4,7 +4,7 @@ main: "net.analyse.paper.AnalysePaperPlugin"
 api-version: "1.21"
 author: "Analyse"
 description: "Minecraft player analytics — tracks join/quit/session and custom stats without opening ports."
-website: "https://analyse.net"
+website: "https://useanalyse.com"
 dependencies:
   server:
     PlaceholderAPI:
