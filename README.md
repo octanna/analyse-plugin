@@ -13,7 +13,7 @@ Lightweight player & server analytics for **Paper / Spigot / Purpur / Folia**, *
 No open ports. No extra database. No lag — joins reach the dashboard in seconds.
 
 [![Build](https://github.com/octanna/Analyse/actions/workflows/build.yml/badge.svg)](https://github.com/octanna/Analyse/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/license-Proprietary-red.svg)](./LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 ---
 
