@@ -1,29 +1,27 @@
 package net.analyse.core.model;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import net.analyse.core.json.Json;
 
 import java.util.List;
 
-@JsonInclude(JsonInclude.Include.NON_NULL)
 public class BatchEnvelope {
-    @JsonProperty("batch_id")
     public String batchId;
 
-    @JsonProperty("server_id")
+    /** The plugin's own server-id.txt. Accepted by the server for compatibility, not trusted. */
     public String serverId;
 
-    @JsonProperty("events")
     public List<IngestEvent> events;
 
-    @JsonProperty("plugin_version")
     public String pluginVersion;
 
-    @JsonProperty("plugin_type")
     public String pluginType;
 
-    /** UUIDs online at send time. Doubles as a heartbeat so the dashboard can close stale sessions. */
-    @JsonProperty("online")
+    /**
+     * UUIDs online at send time. Doubles as a heartbeat so the dashboard can
+     * close stale sessions. Null means "unchanged, skip reconciliation": joins
+     * and quits in the events already carry every change, so the full list
+     * only needs to go out periodically (see Dispatcher).
+     */
     public List<String> online;
 
     public BatchEnvelope() {}
@@ -34,5 +32,24 @@ public class BatchEnvelope {
         this.events = events;
         this.pluginVersion = pluginVersion;
         this.pluginType = pluginType;
+    }
+
+    public void writeJson(StringBuilder sb) {
+        Json.Obj o = new Json.Obj(sb);
+        o.str("batch_id", batchId);
+        o.str("server_id", serverId == null ? "" : serverId);
+        o.str("plugin_version", pluginVersion);
+        o.str("plugin_type", pluginType);
+        StringBuilder ev = o.raw("events");
+        ev.append('[');
+        if (events != null) {
+            for (int i = 0; i < events.size(); i++) {
+                if (i > 0) ev.append(',');
+                events.get(i).writeJson(ev);
+            }
+        }
+        ev.append(']');
+        if (online != null) o.any("online", online);
+        o.end();
     }
 }

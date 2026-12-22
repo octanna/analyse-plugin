@@ -1,5 +1,7 @@
 package net.analyse.core.model;
 
+import net.analyse.core.http.Endpoints;
+
 public class AnalyseConfig {
     private String apiKey = "";
     private String endpoint = "https://useanalyse.com/api/v1/ingest";
@@ -17,9 +19,11 @@ public class AnalyseConfig {
     public void setApiKey(String apiKey) { this.apiKey = apiKey; }
     public String getEndpoint() { return endpoint; }
     public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
-    public int getBatchIntervalSeconds() { return batchIntervalSeconds; }
+    /** Seconds between batches, clamped to 5..300 so a typo cannot hammer the API or stall check-ins. */
+    public int getBatchIntervalSeconds() { return Math.max(5, Math.min(300, batchIntervalSeconds)); }
     public void setBatchIntervalSeconds(int v) { this.batchIntervalSeconds = v; }
-    public int getMaxBatchSize() { return maxBatchSize; }
+    /** Events per request, clamped to the server's 1..1000 batch limit. */
+    public int getMaxBatchSize() { return Math.max(1, Math.min(1000, maxBatchSize)); }
     public void setMaxBatchSize(int v) { this.maxBatchSize = v; }
     public String getLogLevel() { return logLevel; }
     public void setLogLevel(String v) { this.logLevel = v; }
@@ -31,12 +35,17 @@ public class AnalyseConfig {
     public void setDefaultReferrer(String v) { this.defaultReferrer = v; }
     public boolean isUpdateCheckEnabled() { return updateCheckEnabled; }
     public void setUpdateCheckEnabled(boolean v) { this.updateCheckEnabled = v; }
-    public int getUpdateCheckPeriodHours() { return updateCheckPeriodHours; }
+    public int getUpdateCheckPeriodHours() { return Math.max(1, updateCheckPeriodHours); }
     public void setUpdateCheckPeriodHours(int v) { this.updateCheckPeriodHours = v; }
     public boolean isNotifyOnJoin() { return notifyOnJoin; }
     public void setNotifyOnJoin(boolean v) { this.notifyOnJoin = v; }
 
+    /**
+     * A key is set and the endpoint is HTTPS (plain HTTP only to this
+     * machine, for local testing). The key is a Bearer credential, so it is
+     * never sent anywhere else.
+     */
     public boolean isConfigured() {
-        return apiKey != null && !apiKey.isBlank() && endpoint != null && endpoint.startsWith("https://");
+        return apiKey != null && !apiKey.isBlank() && Endpoints.isSecure(endpoint);
     }
 }

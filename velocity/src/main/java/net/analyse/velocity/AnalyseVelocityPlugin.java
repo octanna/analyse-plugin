@@ -11,25 +11,25 @@ import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import net.analyse.core.Dispatcher;
+import net.analyse.core.Sessions;
 import net.analyse.core.config.AnalyseConfigLoader;
-import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.*;
 import net.analyse.core.queue.EventQueue;
 import net.analyse.core.util.BedrockDetector;
+import net.analyse.core.util.Referrers;
+import net.analyse.core.util.ServerIds;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.2.0",
+@Plugin(id = "analyse", name = "Analyse", version = "0.3.1",
         description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
@@ -38,12 +38,11 @@ public class AnalyseVelocityPlugin {
     private final Path dataDirectory;
 
     private AnalyseConfig config;
-    private EventQueue queue;
-    private IngestHttpClient http;
+    private Dispatcher dispatcher;
     private String serverId;
-    private ConcurrentHashMap<String, Instant> joinTimes = new ConcurrentHashMap<>();
+    private final Sessions sessions = new Sessions();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.2.0";
+    private String pluginVersion = "0.3.1";
     private UpdateChecker updateChecker;
 
     @Inject
@@ -59,30 +58,23 @@ public class AnalyseVelocityPlugin {
             Files.createDirectories(dataDirectory);
             pluginVersion = proxy.getPluginManager().fromInstance(this)
                     .flatMap(c -> c.getDescription().getVersion()).orElse(pluginVersion);
-            serverId = resolveServerId();
+            serverId = ServerIds.resolve(dataDirectory, "velocity-default");
             loadConfig();
-            queue = new EventQueue(10000, config.getMaxBatchSize(), log);
-            http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+            dispatcher = new Dispatcher(pluginType, pluginVersion, serverId, sessions, log);
+            dispatcher.configure(config);
+            dispatcher.start();
 
             if (!config.isConfigured()) {
                 log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
             }
 
-            // flush scheduler — Velocity scheduler is async by default
-            proxy.getScheduler().buildTask(this, this::flush)
-                    .repeat(config.getBatchIntervalSeconds(), TimeUnit.SECONDS)
-                    .schedule();
-
-            // update checker — GitHub Releases (async)
-            updateChecker = new UpdateChecker(pluginVersion, log);
+            // update checker — GitHub Releases, on the plugin's worker pool
+            updateChecker = new UpdateChecker(pluginVersion, "velocity", dispatcher.transport(), log);
             if (config.isUpdateCheckEnabled()) {
-                proxy.getScheduler().buildTask(this, () -> updateChecker.checkForUpdates())
-                        .delay(5, TimeUnit.SECONDS)
-                        .schedule();
-                proxy.getScheduler().buildTask(this, () -> {
-                    if (updateChecker.isStale(config.getUpdateCheckPeriodHours())) updateChecker.checkForUpdates();
-                }).repeat(Math.max(1, config.getUpdateCheckPeriodHours()), TimeUnit.HOURS)
-                        .schedule();
+                long hours = config.getUpdateCheckPeriodHours();
+                dispatcher.scheduleBackground(() -> {
+                    if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+                }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
             }
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
@@ -95,94 +87,48 @@ public class AnalyseVelocityPlugin {
 
     @Subscribe
     public void onPostLogin(PostLoginEvent e) {
+        if (dispatcher == null) return;
         Player p = e.getPlayer();
-        joinTimes.put(p.getUniqueId().toString(), Instant.now());
-        if (config.isNotifyOnJoin() && p.hasPermission("analyse.admin")) {
-            var uc = updateChecker;
-            if (uc != null && uc.isUpdateAvailable() && uc.latestRelease() != null) {
-                p.sendMessage(net.kyori.adventure.text.Component.text("Analyse: update available " + uc.latestRelease().version() + " (" + uc.latestRelease().htmlUrl() + ")"));
-            }
+        long now = System.currentTimeMillis();
+        var pl = toPlayer(p);
+        sessions.joined(pl, now);
+        var uc = updateChecker;
+        if (uc != null && uc.isUpdateAvailable() && config.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
+            p.sendMessage(net.kyori.adventure.text.Component.text("Analyse: update available " + uc.latestRelease().version() + " (" + uc.latestRelease().htmlUrl() + ")"));
         }
-        var ev = new PlayerJoinEvent();
-        ev.player = toPlayer(p);
-        ev.serverId = serverId;
-        ev.occurredAt = Instant.now();
-        ev.referrer = net.analyse.core.util.Referrers.pick(p.getVirtualHost().orElse(null), config.getDefaultReferrer());
-        ev.referrerReason = net.analyse.core.util.Referrers.unknownReason(p.getVirtualHost().orElse(null), config.getDefaultReferrer());
-        ev.isNew = false; // Velocity doesn't know hasPlayedBefore — backend can enrich
-        queue.offer(ev);
-        flushSoon();
+        // Velocity doesn't know hasPlayedBefore; the backend can enrich.
+        var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost().orElse(null)), config.getDefaultReferrer(), false);
+        ev.occurredAtMs = now;
+        dispatcher.offer(ev);
+        dispatcher.flushSoon();
     }
 
     @Subscribe
     public void onDisconnect(DisconnectEvent e) {
-        Player p = e.getPlayer();
-        String key = p.getUniqueId().toString();
-        Instant s = joinTimes.remove(key);
-        long secs = s == null ? 0 : Instant.now().getEpochSecond() - s.getEpochSecond();
-        var ev = new PlayerQuitEvent();
-        ev.player = toPlayer(p);
-        ev.serverId = serverId;
-        ev.occurredAt = Instant.now();
-        ev.sessionSeconds = secs;
-        ev.reason = "proxy_disconnect";
-        queue.offer(ev);
-        flushSoon();
+        recordQuit(e.getPlayer());
+    }
+
+    private void recordQuit(Player p) {
+        if (dispatcher == null) return;
+        dispatcher.quit(p.getUniqueId().toString(), () -> toPlayer(p), "proxy_disconnect");
     }
 
     @Subscribe
-    public void onServerConnected(ServerConnectedEvent e) {
-        // Optionally forward backend info as meta
-        Player p = e.getPlayer();
-        String server = e.getServer().getServerInfo().getName();
-        // meta could be used by ingestion to tag origin server
-        // we enqueue a stat for debugging visibility
-        // not a separate event type, use meta
-        // kept minimal to avoid spam
+    public void onProxyShutdown(com.velocitypowered.api.event.proxy.ProxyShutdownEvent e) {
+        if (dispatcher == null) return;
+        for (Player p : proxy.getAllPlayers()) recordQuit(p);
+        // Final send capped at 3s so a slow endpoint can't stall shutdown.
+        dispatcher.shutdown(3000);
     }
 
-    private volatile long lastFlushSoon = 0;
-    private volatile String pendingBatchId;
-    private volatile int pendingBatchSize = -1;
     public void flushSoon() {
-        long now = System.currentTimeMillis();
-        if (now - lastFlushSoon < 1000) return;
-        lastFlushSoon = now;
-        proxy.getScheduler().buildTask(this, this::flush).schedule();
+        if (dispatcher != null) dispatcher.flushSoon();
     }
 
-    private void flush() {
-        if (!config.isConfigured()) { queue.drain(10); return; }
-        // Always send, even with no events: the online list is the heartbeat.
-        var batch = queue.drain(0);
-        String bid = (pendingBatchId != null && batch.size() == pendingBatchSize)
-            ? pendingBatchId : java.util.UUID.randomUUID().toString();
-        var env = new BatchEnvelope(bid, serverId, batch, pluginVersion, pluginType);
-        env.online = new java.util.ArrayList<>(joinTimes.keySet());
-        boolean ok = http.send(env);
-        if (!ok) {
-            pendingBatchId = bid;
-            pendingBatchSize = batch.size();
-            for (var e : batch) queue.offer(e);
-        } else {
-            pendingBatchId = null;
-            pendingBatchSize = -1;
-        }
-    }
-
-    private String resolveServerId() {
-        try {
-            var f = dataDirectory.resolve("server-id.txt");
-            if (Files.exists(f)) {
-                String v = Files.readString(f).trim();
-                if (!v.isBlank()) return v;
-            }
-            String id = UUID.randomUUID().toString();
-            Files.writeString(f, id);
-            return id;
-        } catch (IOException e) {
-            return "velocity-default";
-        }
+    /** Re-reads config.yml and applies it. Queued events are kept. */
+    void reload() throws IOException {
+        loadConfig();
+        if (dispatcher != null) dispatcher.configure(config);
     }
 
     private void loadConfig() throws IOException {
@@ -190,11 +136,9 @@ public class AnalyseVelocityPlugin {
     }
 
     IngestEvent.Player toPlayer(Player p) {
-        var pl = new IngestEvent.Player();
-        pl.uuid = p.getUniqueId().toString();
-        pl.name = p.getUsername();
+        var pl = new IngestEvent.Player(p.getUniqueId().toString(), p.getUsername());
         if (config.isSendIpForCountry() && p.getRemoteAddress() != null) {
-            pl.ip = p.getRemoteAddress().getAddress().getHostAddress();
+            pl.address = p.getRemoteAddress().getAddress();
         }
         pl.clientType = BedrockDetector.clientType(p.getUniqueId(), p.getUsername(),
             () -> velocityPluginLoader("geyser", "geyser-velocity"),
@@ -217,7 +161,7 @@ public class AnalyseVelocityPlugin {
 
     public AnalyseVelocityPlugin getInstance() { return this; }
     public AnalyseConfig getConfig() { return config; }
-    public EventQueue getQueue() { return queue; }
+    public EventQueue getQueue() { return dispatcher == null ? null : dispatcher.queue(); }
     public String getServerId() { return serverId; }
     public ProxyServer getProxy() { return proxy; }
     public UpdateChecker getUpdateChecker() { return updateChecker; }
@@ -243,8 +187,9 @@ public class AnalyseVelocityPlugin {
                     return;
                 }
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
-                if (plugin.http != null && plugin.http.getDroppedCustomEvents() > 0) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(plugin.http.getDroppedCustomEvents())));
+                var http = plugin.dispatcher.http();
+                if (http != null && http.getDroppedCustomEvents() > 0) {
+                    src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
                 }
                 var uc = plugin.getUpdateChecker();
                 if (uc != null && uc.isUpdateAvailable() && uc.latestRelease() != null) {
@@ -255,28 +200,21 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Update checker disabled"));
                 }
             } else if (sub.equals("update")) {
+                if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 var uc = plugin.getUpdateChecker();
                 if (uc == null) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Update checker disabled."));
                     return;
                 }
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.checking()));
-                plugin.proxy.getScheduler().buildTask(plugin, () -> {
-                    boolean has = uc.checkForUpdates();
-                    if (has && uc.latestRelease() != null) {
-                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
-                    } else {
-                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.upToDate(uc.currentVersion())));
-                    }
-                }).schedule();
+                try { plugin.dispatcher.worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
+                        uc, UpdateChecker.ownJar(AnalyseVelocityPlugin.class), msg -> src.sendMessage(MiniMessage.miniMessage().deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Busy, try again in a moment.")); }
                 return;
             } else if (sub.equals("link")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 if (args.length < 2) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse link <api-key>"))); return; }
                 plugin.getConfig().setApiKey(args[1]);
-                try { if (plugin.getConfig() != null) { } } catch (Exception ignored) {}
-                // load config reload to apply
-                try { plugin.loadConfig(); plugin.queue = new EventQueue(10000, plugin.getConfig().getMaxBatchSize(), plugin.log); var oldHttp = plugin.http; plugin.http = new IngestHttpClient(plugin.getConfig().getEndpoint(), plugin.getConfig().getApiKey(), plugin.pluginType, plugin.pluginVersion, plugin.log); plugin.http.copyDroppedFrom(oldHttp); } catch (Exception e) {}
+                plugin.dispatcher.configure(plugin.getConfig());
                 src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.linked()));
                 plugin.flushSoon();
             } else if (sub.equals("optout")) {
@@ -285,7 +223,6 @@ public class AnalyseVelocityPlugin {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 if (args.length < 2) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse referrer <code>"))); return; }
                 plugin.getConfig().setDefaultReferrer(args[1]);
-                try { if (plugin.getConfig() != null) { } } catch (Exception ignored) {}
                 src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
             } else if (sub.equals("event")) {
                 if (args.length < 2) {
@@ -331,22 +268,12 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] <player> (console must name a player)")));
                     return;
                 }
-                var ev = new CustomEvent();
-                ev.player = plugin.toPlayer(target);
-                ev.serverId = plugin.getServerId();
-                ev.eventName = eventName;
-                ev.value = value;
-                ev.occurredAt = Instant.now();
-                plugin.getQueue().offer(ev);
+                plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getUsername()));
             } else if (sub.equals("reload")) {
                 try {
-                    plugin.loadConfig();
-                    plugin.queue = new EventQueue(10000, plugin.getConfig().getMaxBatchSize(), plugin.log);
-                    var oldHttp = plugin.http;
-                    plugin.http = new IngestHttpClient(plugin.getConfig().getEndpoint(), plugin.getConfig().getApiKey(), plugin.pluginType, plugin.pluginVersion, plugin.log);
-                    plugin.http.copyDroppedFrom(oldHttp);
+                    plugin.reload();
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.reloaded()));
                 } catch (IOException e) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Reload failed: " + e.getMessage()));

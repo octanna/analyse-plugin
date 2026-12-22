@@ -1,0 +1,431 @@
+package net.analyse.core;
+
+import net.analyse.core.http.IngestHttpClient;
+import net.analyse.core.http.IngestHttpClient.Outcome;
+import net.analyse.core.http.Transport;
+import net.analyse.core.model.AnalyseConfig;
+import net.analyse.core.model.BatchEnvelope;
+import net.analyse.core.model.IngestEvent;
+import net.analyse.core.model.PlayerQuitEvent;
+import net.analyse.core.queue.EventQueue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
+
+/**
+ * Owns everything between "an event happened" and "the API has it", the
+ * same on every platform.
+ *
+ * <ul>
+ *   <li><b>One thread, one request in flight.</b> All sending happens on a
+ *   single {@code Analyse-Flush} thread with fixed-delay scheduling, so a
+ *   slow or dead API can never stack up flushes or grow the thread count.</li>
+ *   <li><b>Bounded backoff, no sleeping.</b> A failed batch is kept as-is
+ *   (same batch id, so a request that landed but lost its response is
+ *   deduplicated server-side) and retried on a later tick after 2 s, 4 s,
+ *   ... up to 60 s. New events wait in the bounded queue (10,000; overflow
+ *   is dropped and counted).</li>
+ *   <li><b>Small requests.</b> Bodies over 256 bytes are gzipped. Idle
+ *   servers check in every 25 s instead of every batch interval. The
+ *   full online list (the reconciliation heartbeat) goes out at most once a
+ *   minute and on the first batch; joins and quits in between already carry
+ *   every change.</li>
+ *   <li><b>Cheap for game threads.</b> {@link #offer} and {@link #flushSoon}
+ *   are a queue insert and a compare-and-set. Serialising, compressing and
+ *   formatting all happen on the flush thread.</li>
+ * </ul>
+ */
+public final class Dispatcher {
+    public static final int QUEUE_CAPACITY = 10_000;
+    /** With no events to send, check in at most this often (the dashboard's timeout is 3 minutes). */
+    static final long IDLE_HEARTBEAT_MS = 25_000;
+    /** How often the full online list rides along for session reconciliation. */
+    static final long ONLINE_EVERY_MS = 60_000;
+    /** Joins and quits are coalesced for this long, then sent. */
+    static final long SOON_DELAY_MS = 1_000;
+    static final long MIN_BACKOFF_MS = 2_000;
+    static final long MAX_BACKOFF_MS = 60_000;
+    /** After a 4xx (bad key, invalid batch) wait this long before sending again. */
+    static final long REJECTED_PAUSE_MS = 60_000;
+    /** A backlog drains at most this many full batches per tick. */
+    static final int MAX_BATCHES_PER_TICK = 10;
+    static final int GZIP_MIN_BYTES = 256;
+
+    private final Logger log;
+    private final String pluginType;
+    private final String pluginVersion;
+    private final String serverId;
+    private final Sessions sessions;
+    private final EventQueue queue;
+    private final Transport transport;
+    private final ScheduledExecutorService exec;
+    private final AtomicBoolean soonPending = new AtomicBoolean();
+    private final Clock clock;
+
+    private volatile AnalyseConfig config;
+    private volatile IngestHttpClient http;
+    private volatile boolean stopped;
+    private ScheduledFuture<?> periodic;
+    private int periodicSeconds;
+
+    // ── Flush-thread state (only touched on exec) ──
+    private Pending pending;
+    private long nextAttemptAtMs = Long.MIN_VALUE;
+    private int failures;
+    private long lastSentAtMs;
+    private boolean everSent;
+    private long lastOnlineSentAtMs;
+    private boolean onlineEverSent;
+    private boolean gzipEnabled = true;
+    private boolean outageLogged;
+    private final StringBuilder json = new StringBuilder(2048);
+    private Deflater deflater;
+    private final CRC32 crc = new CRC32();
+    private byte[] deflateBuf = new byte[4096];
+
+    /** A serialised batch waiting to be (re)sent. Its bytes never change between attempts. */
+    record Pending(String batchId, byte[] json, int events, boolean carriesOnline) {}
+
+    /** Monotonic milliseconds; swappable in tests. */
+    public interface Clock {
+        long millis();
+    }
+
+    /**
+     * @param sessions the platform's online set; joins and quits go through
+     *                 it so each session is sent closed exactly once
+     */
+    public Dispatcher(String pluginType, String pluginVersion, String serverId,
+                      Sessions sessions, Logger log) {
+        this(pluginType, pluginVersion, serverId, sessions, log,
+                new Transport("Analyse/" + pluginVersion + " (" + pluginType + ")"),
+                () -> System.nanoTime() / 1_000_000L);
+    }
+
+    Dispatcher(String pluginType, String pluginVersion, String serverId,
+               Sessions sessions, Logger log, Transport transport, Clock clock) {
+        this.pluginType = pluginType;
+        this.pluginVersion = pluginVersion;
+        this.serverId = serverId;
+        this.sessions = sessions;
+        this.log = log;
+        this.transport = transport;
+        this.clock = clock;
+        this.queue = new EventQueue(QUEUE_CAPACITY, log);
+        this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "Analyse-Flush");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    // ── Configuration and lifecycle ─────────────────────────────────────
+
+    /**
+     * Applies a (re)loaded config: new key or endpoint take effect on the next
+     * send, queued events are kept, and a pending backoff is cleared so a
+     * freshly linked key is tried right away.
+     */
+    public synchronized void configure(AnalyseConfig cfg) {
+        IngestHttpClient previous = http;
+        IngestHttpClient next = new IngestHttpClient(transport, cfg.getEndpoint(), cfg.getApiKey(), log);
+        next.copyDroppedFrom(previous);
+        this.config = cfg;
+        this.http = next;
+        if (periodic != null && periodicSeconds != cfg.getBatchIntervalSeconds()) {
+            periodic.cancel(false);
+            periodic = null;
+            start();
+        }
+        if (previous != null) {
+            runOnFlushThread(() -> {
+                failures = 0;
+                nextAttemptAtMs = Long.MIN_VALUE;
+            });
+        }
+    }
+
+    /** Starts the periodic flush. Call after {@link #configure}. */
+    public synchronized void start() {
+        if (periodic != null || stopped || config == null) return;
+        periodicSeconds = config.getBatchIntervalSeconds();
+        periodic = exec.scheduleWithFixedDelay(this::tick, periodicSeconds, periodicSeconds, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Stops sending: one last attempt for whatever is pending and queued
+     * (ignoring backoff), waiting at most {@code maxWaitMs} so a slow
+     * endpoint cannot stall shutdown, then stops every thread.
+     */
+    public void shutdown(long maxWaitMs) {
+        synchronized (this) {
+            if (stopped) return;
+            stopped = true;
+            if (periodic != null) periodic.cancel(false);
+        }
+        boolean finished = false;
+        try {
+            Future<?> last = exec.submit(this::finalFlush);
+            last.get(maxWaitMs, TimeUnit.MILLISECONDS);
+            finished = true;
+        } catch (TimeoutException e) {
+            log.warning("Analyse: final send timed out. " + (queue.size() + (pending == null ? 0 : pending.events())) + " events not sent.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.log(Level.FINE, "Analyse final flush failed", e);
+        }
+        exec.shutdownNow();
+        transport.close();
+        if (finished && deflater != null) deflater.end();
+    }
+
+    // ── Producers (any thread) ──────────────────────────────────────────
+
+    /** Queues an event. Never blocks; drops (and counts) on overflow. */
+    public boolean offer(IngestEvent event) {
+        return queue.offer(event);
+    }
+
+    /**
+     * Records a quit: closes the player's session (only the first call per
+     * session gets through) and queues its quit. Lock-free, safe on any game
+     * or region thread. Returns false when the session was already closed.
+     */
+    public boolean quit(String uuid, Supplier<IngestEvent.Player> fallback, String reason) {
+        PlayerQuitEvent ev = sessions.close(uuid, fallback, reason, System.currentTimeMillis());
+        if (ev == null) return false;
+        // A quit that can't be queued will never be sent: let the server's
+        // reconciliation close the session instead (still exactly one close).
+        if (!queue.offer(ev)) sessions.retire(ev);
+        flushSoon();
+        return true;
+    }
+
+    public Sessions sessions() { return sessions; }
+
+    /**
+     * Sends soon (about a second from now), coalescing every call in that
+     * second into one request. Used for joins and quits so players show up
+     * on the dashboard right away.
+     */
+    public void flushSoon() {
+        if (stopped || !soonPending.compareAndSet(false, true)) return;
+        try {
+            exec.schedule(() -> {
+                soonPending.set(false);
+                tick();
+            }, SOON_DELAY_MS, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            soonPending.set(false);
+        }
+    }
+
+    /** Runs blocking background work (read API, update checks) on the bounded worker pool. */
+    public Executor worker() {
+        return transport.worker();
+    }
+
+    /** Runs {@code task} on the worker pool every {@code period}, first after {@code initialDelay}. */
+    public void scheduleBackground(Runnable task, long initialDelay, long period, TimeUnit unit) {
+        if (stopped) return;
+        Runnable submit = () -> {
+            try {
+                transport.worker().execute(task);
+            } catch (RejectedExecutionException ignored) {
+                // worker busy or shutting down: the next period retries
+            }
+        };
+        if (period > 0) exec.scheduleWithFixedDelay(submit, initialDelay, period, unit);
+        else exec.schedule(submit, initialDelay, unit);
+    }
+
+    public Transport transport() { return transport; }
+    public EventQueue queue() { return queue; }
+    public IngestHttpClient http() { return http; }
+    public AnalyseConfig config() { return config; }
+    /** True while the last send failed and a retry is scheduled. */
+    public boolean isRetrying() { return failures > 0; }
+
+    /** Tests: one tick on the real flush thread. */
+    Future<?> submitTick() {
+        return exec.submit(this::tick);
+    }
+
+    private void runOnFlushThread(Runnable r) {
+        try {
+            exec.execute(r);
+        } catch (RejectedExecutionException ignored) {
+            // shutting down
+        }
+    }
+
+    // ── Flush thread ────────────────────────────────────────────────────
+
+    /** One scheduling round. Never throws (an exception would cancel the periodic task). */
+    void tick() {
+        try {
+            flushRound(false);
+        } catch (Throwable t) {
+            log.log(Level.WARNING, "Analyse: flush failed: " + t, t);
+        }
+    }
+
+    private void finalFlush() {
+        flushRound(true);
+    }
+
+    private void flushRound(boolean isFinal) {
+        AnalyseConfig cfg = config;
+        IngestHttpClient client = http;
+        if (cfg == null || client == null) return;
+        if (!cfg.isConfigured()) {
+            // No key (or an insecure endpoint): nothing can be sent, so don't hold memory.
+            queue.clear();
+            sessions.retireClosed();
+            pending = null;
+            return;
+        }
+        int rounds = isFinal ? 2 : MAX_BATCHES_PER_TICK;
+        for (int round = 0; round < rounds; round++) {
+            long now = clock.millis();
+            if (!isFinal && now < nextAttemptAtMs) return;
+            if (pending == null) {
+                boolean onlineDue = isFinal || !onlineEverSent || now - lastOnlineSentAtMs >= ONLINE_EVERY_MS;
+                boolean heartbeatDue = !everSent || now - lastSentAtMs >= IDLE_HEARTBEAT_MS;
+                if (queue.size() == 0 && !heartbeatDue && !isFinal) return;
+                if (queue.size() == 0 && isFinal && round > 0) return;
+                pending = build(queue.drain(cfg.getMaxBatchSize()), onlineDue);
+            }
+            Outcome outcome = attempt(client, pending);
+            if (outcome == Outcome.NO_GZIP) {
+                gzipEnabled = false;
+                log.info("Analyse: the server does not accept compressed data, sending uncompressed.");
+                outcome = attempt(client, pending);
+            }
+            switch (outcome) {
+                case OK -> {
+                    lastSentAtMs = now;
+                    everSent = true;
+                    if (pending.carriesOnline()) {
+                        lastOnlineSentAtMs = now;
+                        onlineEverSent = true;
+                    }
+                    pending = null;
+                    failures = 0;
+                    nextAttemptAtMs = Long.MIN_VALUE;
+                    if (outageLogged) {
+                        outageLogged = false;
+                        log.info("Analyse: connection restored.");
+                    }
+                    if (queue.size() == 0) return;
+                }
+                case RETRY -> {
+                    failures++;
+                    nextAttemptAtMs = now + backoff(failures);
+                    if (!outageLogged) {
+                        outageLogged = true;
+                        log.warning("Analyse: couldn't reach " + host(client.endpoint()) + ". Will keep trying.");
+                    }
+                    return;
+                }
+                case REJECTED, NO_GZIP -> {
+                    pending = null;
+                    failures = 0;
+                    nextAttemptAtMs = now + REJECTED_PAUSE_MS;
+                    return;
+                }
+            }
+        }
+    }
+
+    /** 2 s, 4 s, 8 s ... capped at 60 s, with up to 20% jitter so a fleet doesn't retry in lockstep. */
+    static long backoff(int failures) {
+        long base = Math.min(MAX_BACKOFF_MS, MIN_BACKOFF_MS << Math.min(10, Math.max(0, failures - 1)));
+        return base + ThreadLocalRandom.current().nextLong(base / 5 + 1);
+    }
+
+    private Pending build(List<IngestEvent> events, boolean withOnline) {
+        BatchEnvelope env = new BatchEnvelope(UUID.randomUUID().toString(), serverId, events, pluginVersion, pluginType);
+        // Order matters: the drained quits leave the online set first, then
+        // the snapshot is taken. A player missing from online[] therefore
+        // always has their quit in this batch or an earlier one, so the
+        // server can't close a session by reconciliation and again by quit.
+        sessions.retire(events);
+        if (withOnline) env.online = sessions.snapshot();
+        json.setLength(0);
+        env.writeJson(json);
+        byte[] bytes = json.toString().getBytes(StandardCharsets.UTF_8);
+        if (json.capacity() > 64 * 1024) json.trimToSize(); // don't keep a one-off spike's buffer
+        return new Pending(env.batchId, bytes, events.size(), withOnline);
+    }
+
+    private Outcome attempt(IngestHttpClient client, Pending p) {
+        if (gzipEnabled && p.json().length >= GZIP_MIN_BYTES) {
+            byte[] gz = gzip(p.json());
+            return client.sendBatch(gz, gz.length, true, p.batchId(), p.events());
+        }
+        return client.sendBatch(p.json(), p.json().length, false, p.batchId(), p.events());
+    }
+
+    /** RFC 1952 gzip with a reused Deflater (a new GZIPOutputStream per batch allocates a native zlib stream each time). */
+    byte[] gzip(byte[] input) {
+        if (deflater == null) deflater = new Deflater(6, true);
+        deflater.reset();
+        deflater.setInput(input);
+        deflater.finish();
+        crc.reset();
+        crc.update(input, 0, input.length);
+        int bound = input.length + input.length / 1000 + 64;
+        if (deflateBuf.length < bound) deflateBuf = new byte[bound];
+        int n = 0;
+        while (!deflater.finished()) {
+            if (n == deflateBuf.length) deflateBuf = Arrays.copyOf(deflateBuf, deflateBuf.length * 2);
+            n += deflater.deflate(deflateBuf, n, deflateBuf.length - n);
+        }
+        byte[] out = new byte[10 + n + 8];
+        out[0] = 0x1f;
+        out[1] = (byte) 0x8b;
+        out[2] = 8; // deflate
+        out[9] = (byte) 0xff; // unknown OS
+        System.arraycopy(deflateBuf, 0, out, 10, n);
+        int crcValue = (int) crc.getValue();
+        int t = 10 + n;
+        out[t] = (byte) crcValue;
+        out[t + 1] = (byte) (crcValue >>> 8);
+        out[t + 2] = (byte) (crcValue >>> 16);
+        out[t + 3] = (byte) (crcValue >>> 24);
+        out[t + 4] = (byte) input.length;
+        out[t + 5] = (byte) (input.length >>> 8);
+        out[t + 6] = (byte) (input.length >>> 16);
+        out[t + 7] = (byte) (input.length >>> 24);
+        if (deflateBuf.length > 64 * 1024) deflateBuf = new byte[4096];
+        return out;
+    }
+
+    private static String host(String endpoint) {
+        try {
+            String h = java.net.URI.create(endpoint).getHost();
+            return h == null ? "the Analyse API" : h;
+        } catch (RuntimeException e) {
+            return "the Analyse API";
+        }
+    }
+}

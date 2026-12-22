@@ -1,45 +1,87 @@
 package net.analyse.core.update;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import net.analyse.core.http.Endpoints;
+import net.analyse.core.http.Transport;
+import net.analyse.core.json.Json;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 
 /**
- * Checks GitHub Releases for a newer Analyse build.
- * Public repo octanna/analyse-plugin — no token required.
- * Never blocks the caller thread: platform adapters call this on an async scheduler.
- * Caches result until {@link #isStale()} to respect GitHub rate limits (60/hr/IP).
+ * Checks useanalyse.com for a newer Analyse build and, on request, installs it.
+ *
+ * <p>The manifest ({@code GET /api/plugin/latest}) is public and is written by
+ * the same deploy that builds the jars, so the version, download path and
+ * SHA-256 always describe what {@code /api/download/<platform>} serves.</p>
+ *
+ * <p>Rules: HTTPS only (loopback http is allowed for tests), no redirects
+ * (the shared client never follows them), downloads only from the manifest's
+ * own origin, and a jar is written only after its SHA-256 matches. Every
+ * network call is synchronous and must run off the main thread; failures are
+ * logged at FINE and never thrown out of {@link #checkForUpdates()}.</p>
  */
 public class UpdateChecker {
-    private static final String RELEASES_URL = "https://api.github.com/repos/octanna/analyse-plugin/releases/latest";
-    private static final Duration TIMEOUT = Duration.ofSeconds(10);
+    public static final String DEFAULT_MANIFEST_URL = "https://useanalyse.com/api/plugin/latest";
+    private static final Duration CHECK_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration DOWNLOAD_TIMEOUT = Duration.ofSeconds(120);
+    /** Release jars are well under 1 MB; anything this big is not ours. */
+    static final long MAX_JAR_BYTES = 32L * 1024 * 1024;
 
     private final Logger log;
     private final String currentVersion;
-    private final OkHttpClient http;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final String platform;
+    private final String manifestUrl;
+    private final Transport transport;
 
     private final AtomicReference<ReleaseInfo> latest = new AtomicReference<>();
+    private final AtomicBoolean installing = new AtomicBoolean();
     private volatile Instant lastChecked;
     private volatile boolean checkFailed;
 
-    public record ReleaseInfo(String tag, String version, String htmlUrl, String body, Instant publishedAt) {}
+    /**
+     * @param htmlUrl     page to read about the release
+     * @param downloadUrl this platform's jar, or null if the manifest has none for it
+     * @param sha256      lowercase hex SHA-256 of that jar, or null
+     */
+    public record ReleaseInfo(String version, String htmlUrl, String downloadUrl, String sha256) {}
 
-    public UpdateChecker(String currentVersion, Logger log) {
-        this.currentVersion = currentVersion.startsWith("v") ? currentVersion.substring(1) : currentVersion;
+    /** Thrown by {@link #install(Path)}; the message is short and safe to show an admin. */
+    public static final class UpdateException extends IOException {
+        public UpdateException(String message) { super(message); }
+    }
+
+    /**
+     * @param platform one of {@code paper}, {@code folia}, {@code velocity}, {@code bungeecord}
+     */
+    public UpdateChecker(String currentVersion, String platform, Transport transport, Logger log) {
+        this(currentVersion, platform, DEFAULT_MANIFEST_URL, transport, log);
+    }
+
+    UpdateChecker(String currentVersion, String platform, String manifestUrl, Transport transport, Logger log) {
+        this.currentVersion = stripV(currentVersion);
+        this.platform = Objects.requireNonNull(platform);
+        this.manifestUrl = manifestUrl;
+        this.transport = transport;
         this.log = log;
-        this.http = new OkHttpClient.Builder()
-                .connectTimeout(TIMEOUT)
-                .readTimeout(TIMEOUT)
-                .build();
     }
 
     /** Returns true if a newer version is known, false otherwise. Safe to call on any thread. */
@@ -60,65 +102,201 @@ public class UpdateChecker {
     }
 
     /**
-     * Synchronous network fetch — caller must invoke off the main thread.
-     * Updates {@link #latest} and returns isUpdateAvailable().
+     * Synchronous network fetch; caller must invoke off the main thread.
+     * Updates {@link #latestRelease()} and returns {@link #isUpdateAvailable()}.
+     * Never throws.
      */
     public boolean checkForUpdates() {
-        Request req = new Request.Builder()
-                .url(RELEASES_URL)
-                .get()
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "Analyse-plugin/" + currentVersion)
-                .build();
-
-        try (Response resp = http.newCall(req).execute()) {
-            if (resp.code() == 404) {
-                checkFailed = false;
-                lastChecked = Instant.now();
-                log.finest("Analyse update check: no release yet (404)");
-                return false;
-            }
-            if (resp.code() == 403) {
-                log.fine("Analyse update check rate-limited (403). Will retry next period.");
+        try {
+            if (!Endpoints.isSecure(manifestUrl)) {
+                log.fine("Analyse update check skipped: manifest URL is not HTTPS");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
-            if (!resp.isSuccessful()) {
-                log.fine("Analyse update check: HTTP " + resp.code());
+            HttpRequest req = HttpRequest.newBuilder(URI.create(manifestUrl))
+                    .timeout(CHECK_TIMEOUT)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Analyse-plugin/" + currentVersion + " (" + platform + ")")
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = transport.client().send(req, HttpResponse.BodyHandlers.ofString());
+            int code = resp.statusCode();
+            if (code < 200 || code >= 300 || resp.body() == null) {
+                log.fine("Analyse update check: HTTP " + code);
                 checkFailed = true;
                 return isUpdateAvailable();
             }
-            if (resp.body() == null) {
+            ReleaseInfo info = parseManifest(resp.body(), manifestUrl, platform);
+            if (info == null) {
+                log.fine("Analyse update check: unreadable response");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
-            JsonNode root = mapper.readTree(resp.body().bytes());
-            String tag = root.path("tag_name").asText("");
-            if (tag.isBlank()) {
-                checkFailed = true;
-                return isUpdateAvailable();
-            }
-            String version = tag.startsWith("v") ? tag.substring(1) : tag;
-            String htmlUrl = root.path("html_url").asText("");
-            String body = root.path("body").asText("");
-            String publishedAtRaw = root.path("published_at").asText("");
-            Instant publishedAt = publishedAtRaw.isBlank() ? null : Instant.parse(publishedAtRaw);
-
-            latest.set(new ReleaseInfo(tag, version, htmlUrl, body, publishedAt));
+            latest.set(info);
             lastChecked = Instant.now();
             checkFailed = false;
 
             if (isUpdateAvailable()) {
-                log.info("Analyse update available: " + currentVersion + " -> " + version + " (" + htmlUrl + ")");
+                log.info("Analyse update available: " + currentVersion + " -> " + info.version()
+                        + ". Run /analyse update to install it.");
             } else {
                 log.fine("Analyse up to date (" + currentVersion + ")");
             }
             return isUpdateAvailable();
-        } catch (IOException e) {
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            checkFailed = true;
+            return isUpdateAvailable();
+        } catch (IOException | RuntimeException e) {
             log.fine("Analyse update check failed: " + e.getMessage());
             checkFailed = true;
             return isUpdateAvailable();
         }
+    }
+
+    /**
+     * Reads the manifest. Returns null if it has no usable version. The
+     * download URL is kept only when it is on the manifest's own origin, so a
+     * tampered or misconfigured response cannot point the server elsewhere.
+     */
+    static ReleaseInfo parseManifest(String body, String manifestUrl, String platform) {
+        Object root = Json.parse(body);
+        String version = Json.str(root, "version");
+        if (version == null || !version.trim().matches("v?\\d+(\\.\\d+){1,3}(-[0-9A-Za-z.]+)?")) return null;
+        version = stripV(version.trim());
+        String notes = Json.str(root, "notes_url");
+        String htmlUrl = notes != null && Endpoints.isSecure(notes) ? notes : "";
+
+        Object entry = Json.path(root, "platforms", platform);
+        String downloadUrl = null;
+        String sha = null;
+        if (entry != null) {
+            String rawSha = Json.str(entry, "sha256");
+            String candidate = resolveSameOrigin(manifestUrl, Json.str(entry, "path"));
+            if (candidate == null) candidate = resolveSameOrigin(manifestUrl, Json.str(entry, "url"));
+            if (rawSha != null && rawSha.matches("[0-9a-fA-F]{64}") && candidate != null) {
+                downloadUrl = candidate;
+                sha = rawSha.toLowerCase(Locale.ROOT);
+            }
+        }
+        return new ReleaseInfo(version, htmlUrl, downloadUrl, sha);
+    }
+
+    private static String resolveSameOrigin(String manifestUrl, String ref) {
+        if (ref == null || ref.isBlank()) return null;
+        try {
+            URI base = new URI(manifestUrl);
+            URI u = base.resolve(ref.trim());
+            if (!Endpoints.isSecure(u.toString())) return null;
+            if (!eq(base.getScheme(), u.getScheme()) || !eq(base.getHost(), u.getHost()) || base.getPort() != u.getPort()) return null;
+            return u.toString();
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static boolean eq(String a, String b) {
+        return a != null && b != null && a.equalsIgnoreCase(b);
+    }
+
+    /**
+     * Downloads the latest jar for this platform, checks its SHA-256, and
+     * moves it over {@code target} (atomically where the file system allows).
+     * Nothing at {@code target} changes unless the hash matches. Blocking:
+     * call off the main thread. Only one install runs at a time.
+     *
+     * @return the version written
+     */
+    public String install(Path target) throws UpdateException {
+        ReleaseInfo r = latest.get();
+        if (r == null || !isUpdateAvailable()) throw new UpdateException("No newer version to install.");
+        if (r.downloadUrl() == null || r.sha256() == null) throw new UpdateException("No download for " + platform + " yet.");
+        if (!installing.compareAndSet(false, true)) throw new UpdateException("An update is already downloading.");
+        Path tmp = null;
+        try {
+            Path dir = target.toAbsolutePath().getParent();
+            Files.createDirectories(dir);
+            tmp = Files.createTempFile(dir, ".analyse-", ".part");
+            String got = download(r.downloadUrl(), tmp);
+            if (!MessageDigest.isEqual(got.getBytes(), r.sha256().getBytes())) {
+                log.warning("Analyse update rejected: checksum mismatch for " + r.downloadUrl());
+                throw new UpdateException("Download didn't match its checksum. Nothing was changed.");
+            }
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            tmp = null;
+            log.info("Analyse " + r.version() + " downloaded to " + target + ". Restart to finish updating.");
+            return r.version();
+        } catch (UpdateException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new UpdateException("Download interrupted.");
+        } catch (IOException | RuntimeException e) {
+            log.fine("Analyse update download failed: " + e);
+            throw new UpdateException("Couldn't download the update.");
+        } finally {
+            if (tmp != null) {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) { /* best effort */ }
+            }
+            installing.set(false);
+        }
+    }
+
+    /** Streams {@code url} into {@code dest}; returns the lowercase hex SHA-256 of what was written. */
+    private String download(String url, Path dest) throws IOException, InterruptedException {
+        if (!Endpoints.isSecure(url)) throw new UpdateException("Refusing a non-HTTPS download.");
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(DOWNLOAD_TIMEOUT)
+                .header("User-Agent", "Analyse-plugin/" + currentVersion + " (" + platform + ")")
+                .GET()
+                .build();
+        HttpResponse<InputStream> resp = transport.client().send(req, HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream in = resp.body()) {
+            if (resp.statusCode() != 200) throw new UpdateException("Download failed (HTTP " + resp.statusCode() + ").");
+            long declared = resp.headers().firstValueAsLong("content-length").orElse(-1);
+            if (declared > MAX_JAR_BYTES) throw new UpdateException("Download is too large.");
+            MessageDigest md = sha256();
+            long total = 0;
+            byte[] buf = new byte[16 * 1024];
+            try (OutputStream out = Files.newOutputStream(dest)) {
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    total += n;
+                    if (total > MAX_JAR_BYTES) throw new UpdateException("Download is too large.");
+                    md.update(buf, 0, n);
+                    out.write(buf, 0, n);
+                }
+            }
+            return HexFormat.of().formatHex(md.digest());
+        }
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The jar this class was loaded from, or null when not running from a jar. */
+    public static Path ownJar(Class<?> anchor) {
+        try {
+            var src = anchor.getProtectionDomain().getCodeSource();
+            if (src == null) return null;
+            Path p = Path.of(src.getLocation().toURI());
+            return Files.isRegularFile(p) && p.getFileName().toString().endsWith(".jar") ? p : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String stripV(String v) {
+        return v.startsWith("v") ? v.substring(1) : v;
     }
 
     /** Semantic version compare: "1.2.3" vs "1.2.10" etc. Returns positive if a > b. */
@@ -147,4 +325,5 @@ public class UpdateChecker {
     public Instant lastCheckedAt() { return lastChecked; }
     public boolean checkFailed() { return checkFailed; }
     public String currentVersion() { return currentVersion; }
+    public String platform() { return platform; }
 }

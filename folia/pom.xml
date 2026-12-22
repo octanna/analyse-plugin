@@ -5,7 +5,7 @@
     <parent>
         <groupId>net.analyse</groupId>
         <artifactId>analyse-parent</artifactId>
-        <version>0.2.0</version>
+        <version>0.3.1</version>
     </parent>
     <artifactId>analyse-folia</artifactId>
     <packaging>jar</packaging>
@@ -33,24 +33,6 @@
                 <artifactId>maven-shade-plugin</artifactId>
                 <configuration>
                     <createDependencyReducedPom>false</createDependencyReducedPom>
-                    <relocations>
-                        <relocation>
-                            <pattern>com.squareup.okhttp3</pattern>
-                            <shadedPattern>net.analyse.folia.lib.okhttp3</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>com.fasterxml.jackson</pattern>
-                            <shadedPattern>net.analyse.folia.lib.jackson</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>org.yaml</pattern>
-                            <shadedPattern>net.analyse.folia.lib.yaml</shadedPattern>
-                        </relocation>
-                        <relocation>
-                            <pattern>okio</pattern>
-                            <shadedPattern>net.analyse.folia.lib.okio</shadedPattern>
-                        </relocation>
-                    </relocations>
                 </configuration>
             </plugin>
         </plugins>

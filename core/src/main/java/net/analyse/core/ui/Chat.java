@@ -63,6 +63,9 @@ public final class Chat {
     }
     public static String upToDate(String cur) { return GREEN + "✓ Up to date  " + WHITE + cur; }
     public static String checking() { return BLUE + "Checking for updates"; }
+    public static String downloading(String next) { return BLUE + "Downloading " + WHITE + esc(next); }
+    public static String downloaded(String next) { return GREEN + "✓ Downloaded " + WHITE + esc(next) + GREY + ". Restart the server to finish."; }
+    public static String updateFailed(String why) { return RED + "✕ " + ORANGE + esc(why); }
     public static String linked() { return GREEN + "✓ Linked. Next batch in ~1s"; }
     public static String reloaded() { return GREEN + "✓ Config reloaded"; }
     public static String usage(String s) { return GREY + "Usage: " + WHITE + s; }

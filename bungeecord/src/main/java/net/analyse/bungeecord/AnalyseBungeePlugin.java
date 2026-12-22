@@ -1,13 +1,15 @@
 package net.analyse.bungeecord;
 
+import net.analyse.core.Dispatcher;
+import net.analyse.core.Sessions;
 import net.analyse.core.config.AnalyseConfigLoader;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.AnalyseConfig;
-import net.analyse.core.model.BatchEnvelope;
 import net.analyse.core.model.IngestEvent;
 import net.analyse.core.queue.EventQueue;
 import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.util.BedrockDetector;
+import net.analyse.core.util.ServerIds;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.md_5.bungee.api.CommandSender;
@@ -19,11 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
@@ -35,13 +33,12 @@ import java.util.logging.Logger;
  */
 public class AnalyseBungeePlugin extends Plugin {
     private AnalyseConfig config;
-    private EventQueue queue;
-    private IngestHttpClient http;
+    private Dispatcher dispatcher;
     private BungeePlayerListener listener;
     private String serverId;
-    private final Map<String, Instant> joinTimes = new ConcurrentHashMap<>();
+    private final Sessions sessions = new Sessions();
     private String pluginType = "bungeecord";
-    private String pluginVersion = "0.2.0";
+    private String pluginVersion = "0.3.1";
     private UpdateChecker updateChecker;
     private Logger log;
 
@@ -54,11 +51,12 @@ public class AnalyseBungeePlugin extends Plugin {
         } catch (IOException ignored) {
         }
         ensureDefaultConfig();
-        serverId = resolveServerId();
+        serverId = ServerIds.resolve(getDataFolder().toPath(), "bungeecord-default");
         loadConfig();
 
-        queue = new EventQueue(10000, config.getMaxBatchSize(), log);
-        http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
+        dispatcher = new Dispatcher(pluginType, pluginVersion, serverId, sessions, log);
+        dispatcher.configure(config);
+        dispatcher.start();
 
         if (!config.isConfigured()) {
             log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
@@ -68,17 +66,13 @@ public class AnalyseBungeePlugin extends Plugin {
         getProxy().getPluginManager().registerListener(this, listener);
         getProxy().getPluginManager().registerCommand(this, new AnalyseCommand(this));
 
-        // flush scheduler — BungeeCord scheduler
-        getProxy().getScheduler().schedule(this, this::flush,
-                config.getBatchIntervalSeconds(), config.getBatchIntervalSeconds(), TimeUnit.SECONDS);
-
-        // update checker — GitHub Releases (async)
-        updateChecker = new UpdateChecker(pluginVersion, log);
+        // update checker — GitHub Releases, on the plugin's worker pool
+        updateChecker = new UpdateChecker(pluginVersion, "bungeecord", dispatcher.transport(), log);
         if (config.isUpdateCheckEnabled()) {
-            getProxy().getScheduler().schedule(this, () -> updateChecker.checkForUpdates(), 5, TimeUnit.SECONDS);
-            getProxy().getScheduler().schedule(this, () -> {
-                if (updateChecker.isStale(config.getUpdateCheckPeriodHours())) updateChecker.checkForUpdates();
-            }, config.getUpdateCheckPeriodHours(), config.getUpdateCheckPeriodHours(), TimeUnit.HOURS);
+            long hours = config.getUpdateCheckPeriodHours();
+            dispatcher.scheduleBackground(() -> {
+                if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+            }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
         log.info("Analyse enabled");
@@ -88,65 +82,25 @@ public class AnalyseBungeePlugin extends Plugin {
     @Override
     public void onDisable() {
         // Close open sessions so players don't stay "online" after a restart.
-        if (listener != null && queue != null) {
+        if (listener != null) {
             for (var p : getProxy().getPlayers()) listener.recordQuit(p);
         }
-        // Final flush, capped at 3s so a slow endpoint can't stall shutdown.
-        Thread last = new Thread(this::flush, "Analyse-Final-Flush");
-        last.setDaemon(true);
-        last.start();
-        try { last.join(3000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        if (queue != null) log.info("Analyse BungeeCord disabled. Queue size: " + queue.size() + ", dropped: " + queue.droppedCount());
-        else log.info("Analyse BungeeCord disabled.");
-    }
-
-    private volatile long lastFlushSoon = 0;
-    private volatile String pendingBatchId;
-    private volatile int pendingBatchSize = -1;
-
-    /** Debounced immediate flush for joins/quits so players appear in <2s. */
-    public void flushSoon() {
-        long now = System.currentTimeMillis();
-        if (now - lastFlushSoon < 1000) return;
-        lastFlushSoon = now;
-        getProxy().getScheduler().schedule(this, this::flush, 0L, TimeUnit.SECONDS);
-    }
-
-    public void flush() {
-        if (config == null || !config.isConfigured()) {
-            if (queue != null) queue.drain(10);
-            return;
-        }
-        // Always send, even with no events: the online list is the heartbeat.
-        var batch = queue.drain(0);
-        String bid = (pendingBatchId != null && batch.size() == pendingBatchSize)
-            ? pendingBatchId : UUID.randomUUID().toString();
-        var env = new BatchEnvelope(bid, serverId, batch, pluginVersion, pluginType);
-        env.online = new ArrayList<>(joinTimes.keySet());
-        boolean ok = http.send(env);
-        if (!ok) {
-            pendingBatchId = bid;
-            pendingBatchSize = batch.size();
-            for (var e : batch) queue.offer(e);
+        // Final send, capped at 3s so a slow endpoint can't stall shutdown.
+        if (dispatcher != null) {
+            dispatcher.shutdown(3000);
+            log.info("Analyse BungeeCord disabled. Queue size: " + dispatcher.queue().size() + ", dropped: " + dispatcher.queue().droppedCount());
         } else {
-            pendingBatchId = null;
-            pendingBatchSize = -1;
+            log.info("Analyse BungeeCord disabled.");
         }
     }
 
-    private String resolveServerId() {
-        try {
-            var f = getDataFolder().toPath().resolve("server-id.txt");
-            if (Files.exists(f)) {
-                String v = Files.readString(f).trim();
-                if (!v.isBlank()) return v;
-            }
-            String id = UUID.randomUUID().toString();
-            Files.writeString(f, id);
-            return id;
-        } catch (IOException e) {
-            return "bungeecord-default";
-        }
+    public void offer(IngestEvent event) {
+        if (dispatcher != null) dispatcher.offer(event);
+    }
+
+    /** Sends within about a second, coalescing bursts of joins and quits. */
+    public void flushSoon() {
+        if (dispatcher != null) dispatcher.flushSoon();
     }
 
     private void loadConfig() {
@@ -191,18 +145,13 @@ public class AnalyseBungeePlugin extends Plugin {
 
     public void reloadAnalyseConfig() {
         loadConfig();
-        queue = new EventQueue(10000, config.getMaxBatchSize(), log);
-        var oldHttp = http;
-        http = new IngestHttpClient(config.getEndpoint(), config.getApiKey(), pluginType, pluginVersion, log);
-        http.copyDroppedFrom(oldHttp);
+        if (dispatcher != null) dispatcher.configure(config);
     }
 
     IngestEvent.Player toPlayer(ProxiedPlayer p) {
-        var pl = new IngestEvent.Player();
-        pl.uuid = p.getUniqueId().toString();
-        pl.name = p.getName();
+        var pl = new IngestEvent.Player(p.getUniqueId().toString(), p.getName());
         if (config.isSendIpForCountry() && p.getAddress() != null) {
-            pl.ip = p.getAddress().getAddress().getHostAddress();
+            pl.address = p.getAddress().getAddress();
         }
         pl.clientType = BedrockDetector.clientType(p.getUniqueId(), p.getName(),
             () -> bungeePluginLoader("Geyser-BungeeCord", "Geyser"),
@@ -227,11 +176,15 @@ public class AnalyseBungeePlugin extends Plugin {
     }
 
     public AnalyseConfig getAnalyseConfig() { return config; }
-    public EventQueue getQueue() { return queue; }
-    public IngestHttpClient getHttpClient() { return http; }
+    public EventQueue getQueue() { return dispatcher == null ? null : dispatcher.queue(); }
+    public IngestHttpClient getHttpClient() { return dispatcher == null ? null : dispatcher.http(); }
+    public Dispatcher getDispatcher() { return dispatcher; }
+    public Sessions getSessions() { return sessions; }
     public String getServerId() { return serverId; }
     public String getPluginType() { return pluginType; }
     public String getPluginVersion() { return pluginVersion; }
     public UpdateChecker getUpdateChecker() { return updateChecker; }
-    public Map<String, Instant> joinTimes() { return joinTimes; }
+
+    /** BungeeCord has no update folder: {@code /analyse update} replaces this jar; it loads on restart. */
+    public java.nio.file.Path updateTarget() { return UpdateChecker.ownJar(getClass()); }
 }
