@@ -12,7 +12,7 @@
 Lightweight player & server analytics for **Paper / Spigot / Purpur / Folia**, **Velocity** and **BungeeCord**.
 No open ports. No extra database. No lag — joins reach the dashboard in seconds.
 
-[![Build](https://github.com/octanna/Analyse/actions/workflows/build.yml/badge.svg)](https://github.com/octanna/Analyse/actions/workflows/build.yml)
+[![Build](https://github.com/octanna/analyse-plugin/actions/workflows/build.yml/badge.svg)](https://github.com/octanna/analyse-plugin/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 ---
@@ -111,7 +111,7 @@ plugin/
 - Only `hashed_ip` (SHA-256) leaves the server; country is resolved from that hash server-side and stored as `country_code` only (GDPR minimisation). `sendIpForCountry: true` opts in to sending IP for server-side GeoIP, still discarded after lookup.
 - Bedrock players joining through Geyser/Floodgate are recorded with `client_type: "bedrock"` (Java players: `"java"`). Detection uses the Geyser/Floodgate APIs reflectively when those plugins are present, falling back to Geyser's `.` name prefix. No hard dependency.
 - `analyse.admin` (op) gates `link/reload/event`. `/analyse optout` is local session-only.
-- Update check hits `https://api.github.com/repos/octanna/Analyse/releases/latest` with no token (60/hr/IP). Disable with `update-check.enabled: false`. Rate-limited 403 just retries next period.
+- Update check hits `https://api.github.com/repos/octanna/analyse-plugin/releases/latest` with no token (60/hr/IP). Disable with `update-check.enabled: false`. Rate-limited 403 just retries next period.
 
 ---
 

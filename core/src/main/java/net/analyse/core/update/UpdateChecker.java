@@ -14,12 +14,12 @@ import java.util.logging.Logger;
 
 /**
  * Checks GitHub Releases for a newer Analyse build.
- * Public repo octanna/Analyse — no token required.
+ * Public repo octanna/analyse-plugin — no token required.
  * Never blocks the caller thread: platform adapters call this on an async scheduler.
  * Caches result until {@link #isStale()} to respect GitHub rate limits (60/hr/IP).
  */
 public class UpdateChecker {
-    private static final String RELEASES_URL = "https://api.github.com/repos/octanna/Analyse/releases/latest";
+    private static final String RELEASES_URL = "https://api.github.com/repos/octanna/analyse-plugin/releases/latest";
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final Logger log;
