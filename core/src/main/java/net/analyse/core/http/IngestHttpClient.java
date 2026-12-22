@@ -1,72 +1,67 @@
 package net.analyse.core.http;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import net.analyse.core.model.BatchEnvelope;
+import net.analyse.core.json.Json;
 import net.analyse.core.model.ReadLeaderboard;
 import net.analyse.core.model.ReadPlayer;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Outbound HTTPS client — never opens inbound ports.
- * Retries 5xx / network errors with exponential backoff, drops 4xx immediately.
+ * Outbound HTTPS client: never opens inbound ports. One attempt per call:
+ * retries and backoff belong to the caller ({@link net.analyse.core.Dispatcher}),
+ * so a dead API can never park a thread in a sleep loop.
+ *
+ * <p>Every request that carries the API key checks {@link Endpoints#isSecure}
+ * first, so a mistyped {@code http://} endpoint never sends the key in clear
+ * text.</p>
  */
 public class IngestHttpClient {
-    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
-    private final OkHttpClient client;
-    private final ObjectMapper mapper;
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+
+    /** Result of one ingest POST. */
+    public enum Outcome {
+        /** 2xx: the batch landed (or was a duplicate of one that did). */
+        OK,
+        /** Network error, timeout, 5xx, 408 or 429: try the same batch again later. */
+        RETRY,
+        /** Other 4xx (bad key, invalid batch): retrying cannot help, drop it. */
+        REJECTED,
+        /** The server could not read a gzip body (older API): resend uncompressed. */
+        NO_GZIP
+    }
+
+    private final Transport transport;
     private final Logger log;
     private final String endpoint;
     private final String apiKey;
-    private final String pluginType;
-    private final String pluginVersion;
 
     /** Custom events the server dropped from the last accepted batch (Free plan). Surfaced by /analyse status. */
     private volatile int droppedCustomEvents = 0;
+    /** Rejection warnings are logged once per client, not once per batch. */
+    private volatile boolean warnedRejected;
+    private volatile boolean warnedInsecure;
 
     /** Short-lived read-API cache behind AnalyseAPI.getStat (player|stat → value + fetch time). */
     private final ConcurrentMap<String, CachedStat> statCache = new ConcurrentHashMap<>();
 
-    private static final class CachedStat {
-        final double value;
-        final long fetchedAtMs;
-        CachedStat(double value, long fetchedAtMs) {
-            this.value = value;
-            this.fetchedAtMs = fetchedAtMs;
-        }
-    }
+    private record CachedStat(double value, long fetchedAtMs) {}
 
-    public IngestHttpClient(String endpoint, String apiKey, String pluginType, String pluginVersion, Logger log) {
-        this.endpoint = endpoint;
+    public IngestHttpClient(Transport transport, String endpoint, String apiKey, Logger log) {
+        this.transport = transport;
+        this.endpoint = endpoint == null ? "" : endpoint.trim();
         this.apiKey = apiKey;
-        this.pluginType = pluginType;
-        this.pluginVersion = pluginVersion;
         this.log = log;
-        this.client = new OkHttpClient.Builder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .readTimeout(Duration.ofSeconds(15))
-                .writeTimeout(Duration.ofSeconds(15))
-                .retryOnConnectionFailure(true)
-                .build();
-        this.mapper = new ObjectMapper();
-        mapper.registerModule(new JavaTimeModule());
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        mapper.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
     }
 
     /** Custom events dropped by the server in the most recent accepted batch (0 when none / plan allows them). */
@@ -79,78 +74,95 @@ public class IngestHttpClient {
         if (other != null) this.droppedCustomEvents = other.droppedCustomEvents;
     }
 
-    public boolean send(BatchEnvelope envelope) {
-        if (apiKey == null || apiKey.isBlank()) {
+    public String endpoint() {
+        return endpoint;
+    }
+
+    private boolean hasKey() {
+        return apiKey != null && !apiKey.isBlank();
+    }
+
+    /** True when a key-bearing request to {@code url} is allowed; warns once when it is not. */
+    private boolean secure(String url) {
+        if (Endpoints.isSecure(url)) return true;
+        if (!warnedInsecure) {
+            warnedInsecure = true;
+            log.warning("Analyse: the endpoint must start with https://, so nothing is sent. Check endpoint in config.yml.");
+        }
+        return false;
+    }
+
+    private HttpRequest.Builder request(String url) {
+        return HttpRequest.newBuilder(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .header("Authorization", "Bearer " + apiKey)
+                .header("User-Agent", transport.userAgent());
+    }
+
+    /**
+     * One POST of an already-serialised batch. {@code gzip} says whether
+     * {@code body} is gzip-compressed (sent with {@code Content-Encoding: gzip}).
+     */
+    public Outcome sendBatch(byte[] body, int length, boolean gzip, String batchId, int eventCount) {
+        if (!hasKey()) {
             log.warning("Analyse: api-key not set, so no data is sent. Get one at https://useanalyse.com/dashboard/settings");
-            return false;
+            return Outcome.REJECTED;
         }
-        envelope.pluginType = pluginType;
-        envelope.pluginVersion = pluginVersion;
-
-        int attempt = 0;
-        while (true) {
-            try {
-                byte[] body = mapper.writeValueAsBytes(envelope);
-                Request req = new Request.Builder()
-                        .url(endpoint)
-                        .post(RequestBody.create(body, JSON))
-                        .header("Authorization", "Bearer " + apiKey)
-                        .header("X-Analyse-Plugin", pluginType + "/" + pluginVersion)
-                        .header("Content-Type", "application/json")
-                        .build();
-
-                try (Response resp = client.newCall(req).execute()) {
-                    int code = resp.code();
-                    if (code >= 200 && code < 300) {
-                        noteDroppedFromBody(resp.body() != null ? resp.body().string() : "");
-                        if (log.isLoggable(Level.FINE)) {
-                            log.fine("Analyse: sent batch " + envelope.batchId + " (" + envelope.events.size() + " events) -> " + code);
-                        }
-                        return true;
-                    }
-                    if (code >= 400 && code < 500) {
-                        // 4xx: drop — config error, not retryable
-                        String msg = resp.peekBody(2048).string();
-                        log.warning("Analyse: the server rejected the data (" + code + "). Check your api-key.");
-                        log.fine("Analyse ingest rejected (" + code + ") batch " + envelope.batchId + ": " + msg);
-                        return false;
-                    }
-                    // 5xx: retry with backoff
-                    if (attempt >= 3) {
-                        log.warning("Analyse: couldn't send data (" + code + "). Will try again.");
-                        log.fine("Analyse ingest failed after retries (" + code + ") batch " + envelope.batchId);
-                        return false;
-                    }
-                }
-            } catch (IOException e) {
-                if (attempt >= 3) {
-                    log.warning("Analyse: couldn't reach useanalyse.com. Will try again.");
-                    log.fine("Analyse ingest network error batch " + envelope.batchId + ": " + e.getMessage());
-                    return false;
-                }
-                log.finer("Analyse ingest retry " + attempt + ": " + e.getMessage());
-            }
-
-            attempt++;
-            try {
-                Thread.sleep(Math.min(1000L * (1L << attempt), 15000L));
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
+        if (!secure(endpoint)) return Outcome.REJECTED;
+        HttpRequest.Builder req = request(endpoint)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body, 0, length));
+        if (gzip) req.header("Content-Encoding", "gzip");
+        HttpResponse<String> resp;
+        try {
+            resp = transport.client().send(req.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest network error batch " + batchId + ": " + e);
+            return Outcome.RETRY;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Outcome.RETRY;
+        } catch (RuntimeException e) {
+            // Closed transport during shutdown, or a malformed URL.
+            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest failed batch " + batchId + ": " + e);
+            return Outcome.RETRY;
         }
+        int code = resp.statusCode();
+        if (code >= 200 && code < 300) {
+            warnedRejected = false;
+            noteDroppedFromBody(resp.body());
+            if (log.isLoggable(Level.FINE)) {
+                log.fine("Analyse: sent batch " + batchId + " (" + eventCount + " events, " + length + " bytes) -> " + code);
+            }
+            return Outcome.OK;
+        }
+        if (gzip && (code == 415 || (code == 400 && resp.body() != null && resp.body().contains("invalid json")))) {
+            return Outcome.NO_GZIP;
+        }
+        if (code == 408 || code == 429 || code >= 500) {
+            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest " + code + " for batch " + batchId + ", will retry");
+            return Outcome.RETRY;
+        }
+        if (!warnedRejected) {
+            warnedRejected = true;
+            log.warning("Analyse: the server rejected the data (" + code + "). Check your api-key.");
+        }
+        if (log.isLoggable(Level.FINE)) {
+            String msg = resp.body() == null ? "" : resp.body();
+            log.fine("Analyse ingest rejected (" + code + ") batch " + batchId + ": " + (msg.length() > 2048 ? msg.substring(0, 2048) : msg));
+        }
+        return Outcome.REJECTED;
     }
 
     /** Read dropped_custom_events off an accepted-batch response so /analyse status can surface the Pro gate. */
     private void noteDroppedFromBody(String body) {
         int dropped = 0;
-        try {
-            if (body != null && !body.isBlank()) {
-                JsonNode node = mapper.readTree(body).path("dropped_custom_events");
-                if (node.isNumber()) dropped = Math.max(0, node.asInt());
+        if (body != null && body.contains("\"dropped_custom_events\"")) {
+            try {
+                dropped = (int) Math.max(0, Json.num(Json.parse(body), "dropped_custom_events", 0));
+            } catch (RuntimeException ignored) {
+                dropped = 0;
             }
-        } catch (Exception ignored) {
-            dropped = 0;
         }
         int previous = this.droppedCustomEvents;
         this.droppedCustomEvents = dropped;
@@ -162,28 +174,49 @@ public class IngestHttpClient {
     // ── Server Read API (AnalyseAPI.getStat cache) ───────────────────────
 
     private static String statKey(String playerName, String statName) {
-        return playerName.toLowerCase() + "|" + statName.toLowerCase();
+        return playerName.toLowerCase(java.util.Locale.ROOT) + "|" + statName.toLowerCase(java.util.Locale.ROOT);
     }
 
     /** Last fetched value, or null when this player+stat was never fetched. */
     public Double getCachedStat(String playerName, String statName) {
         CachedStat hit = statCache.get(statKey(playerName, statName));
-        return hit == null ? null : hit.value;
+        return hit == null ? null : hit.value();
     }
 
     /** True when nothing is cached yet or the cached value is older than the TTL. */
     public boolean isStatStale(String playerName, String statName, long ttlMs) {
         CachedStat hit = statCache.get(statKey(playerName, statName));
-        return hit == null || System.currentTimeMillis() - hit.fetchedAtMs > ttlMs;
+        return hit == null || System.currentTimeMillis() - hit.fetchedAtMs() > ttlMs;
     }
 
-    private String readApiUrl(String playerName) {
-        String base = endpoint == null ? "" : endpoint.trim();
-        String suffix = "/api/v1/ingest";
-        if (base.endsWith(suffix)) base = base.substring(0, base.length() - suffix.length());
-        else base = base.replaceAll("/+$", "");
-        String encoded = URLEncoder.encode(playerName, StandardCharsets.UTF_8).replace("+", "%20");
-        return base + "/api/v1/server/player/" + encoded;
+    private static String encodePath(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    /** A read-API response: status code plus parsed body (null when the body was empty or not JSON). */
+    private record ReadResult(int status, Object json) {}
+
+    /** Blocking GET against the Server Read API; null on network failure. Call off the main thread. */
+    private ReadResult readApiGet(String path) {
+        if (!hasKey() || endpoint.isEmpty()) return null;
+        String url = Endpoints.base(endpoint) + path;
+        if (!secure(url)) return null;
+        try {
+            HttpResponse<String> resp = transport.client().send(request(url).GET().build(), HttpResponse.BodyHandlers.ofString());
+            int code = resp.statusCode();
+            if (code < 200 || code >= 300) {
+                if (log.isLoggable(Level.FINE)) log.fine("Analyse read API " + path + " -> " + code);
+                return new ReadResult(code, null);
+            }
+            String body = resp.body();
+            return new ReadResult(code, body == null || body.isBlank() ? null : Json.parse(body));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            if (log.isLoggable(Level.FINER)) log.finer("Analyse read API fetch failed for " + path + ": " + e.getMessage());
+            return null;
+        }
     }
 
     /**
@@ -193,80 +226,25 @@ public class IngestHttpClient {
      * TTL window instead of refetching on every call.
      */
     public boolean fetchStat(String playerName, String statName) {
-        if (apiKey == null || apiKey.isBlank() || endpoint == null || endpoint.isBlank()) return false;
-        Request req = new Request.Builder()
-                .url(readApiUrl(playerName))
-                .get()
-                .header("Authorization", "Bearer " + apiKey)
-                .header("X-Analyse-Plugin", pluginType + "/" + pluginVersion)
-                .build();
-        try (Response resp = client.newCall(req).execute()) {
-            if (!resp.isSuccessful()) {
-                int code = resp.code();
-                if (code == 404 || code == 403) {
-                    statCache.put(statKey(playerName, statName), new CachedStat(0, System.currentTimeMillis()));
-                }
-                return false;
-            }
-            String body = resp.body() != null ? resp.body().string() : "";
-            JsonNode stats = mapper.readTree(body).path("player").path("statistics");
-            double value = 0;
-            if (stats.isArray()) {
-                for (JsonNode entry : stats) {
-                    if (statName.equalsIgnoreCase(entry.path("name").asText())) {
-                        value = entry.path("value").asDouble();
-                        break;
-                    }
-                }
-            }
-            statCache.put(statKey(playerName, statName), new CachedStat(value, System.currentTimeMillis()));
-            return true;
-        } catch (IOException e) {
-            log.finer("Analyse getStat fetch failed for " + playerName + ": " + e.getMessage());
-            return false;
-        } catch (Exception e) {
-            log.finer("Analyse getStat parse failed for " + playerName + ": " + e.getMessage());
+        ReadResult r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
+        if (r == null) return false;
+        if (r.status() == 404 || r.status() == 403) {
+            statCache.put(statKey(playerName, statName), new CachedStat(0, System.currentTimeMillis()));
             return false;
         }
+        if (r.json() == null) return false;
+        double value = 0;
+        for (Object entry : Json.list(Json.path(r.json(), "player"), "statistics")) {
+            if (statName.equalsIgnoreCase(Json.str(entry, "name"))) {
+                value = Json.num(entry, "value", 0);
+                break;
+            }
+        }
+        statCache.put(statKey(playerName, statName), new CachedStat(value, System.currentTimeMillis()));
+        return true;
     }
 
     // ── Whole-snapshot reads (ReadCache) ────────────────────────────────
-
-    private String readApiBase() {
-        String base = endpoint == null ? "" : endpoint.trim();
-        String suffix = "/api/v1/ingest";
-        if (base.endsWith(suffix)) base = base.substring(0, base.length() - suffix.length());
-        else base = base.replaceAll("/+$", "");
-        return base;
-    }
-
-    private String encodePath(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    /** Blocking GET against the Server Read API; null on any failure (403 plan gate, 404, network). Call off the main thread. */
-    private JsonNode readApiGet(String path) {
-        if (apiKey == null || apiKey.isBlank() || endpoint == null || endpoint.isBlank()) return null;
-        Request req = new Request.Builder()
-                .url(readApiBase() + path)
-                .get()
-                .header("Authorization", "Bearer " + apiKey)
-                .header("X-Analyse-Plugin", pluginType + "/" + pluginVersion)
-                .build();
-        try (Response resp = client.newCall(req).execute()) {
-            if (!resp.isSuccessful()) {
-                if (log.isLoggable(Level.FINE)) {
-                    log.fine("Analyse read API " + path + " -> " + resp.code());
-                }
-                return null;
-            }
-            String body = resp.body() != null ? resp.body().string() : "";
-            return body.isBlank() ? null : mapper.readTree(body);
-        } catch (Exception e) {
-            log.finer("Analyse read API fetch failed for " + path + ": " + e.getMessage());
-            return null;
-        }
-    }
 
     /**
      * Full player snapshot (sessions, playtime, every stat with its rank)
@@ -274,28 +252,26 @@ public class IngestHttpClient {
      * Also warms the legacy per-stat cache fetchStat/getCachedStat read.
      */
     public ReadPlayer fetchPlayer(String playerName) {
-        JsonNode root = readApiGet("/api/v1/server/player/" + encodePath(playerName));
-        if (root == null) return null;
-        JsonNode node = root.path("player");
-        if (node.isMissingNode() || node.isNull()) return null;
+        ReadResult r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
+        if (r == null || r.json() == null) return null;
+        Object node = Json.path(r.json(), "player");
+        if (node == null) return null;
         ReadPlayer player = new ReadPlayer();
-        player.name = textOrNull(node, "name");
-        player.uuid = textOrNull(node, "uuid");
-        player.country = textOrNull(node, "country");
-        player.referrer = textOrNull(node, "referrer");
-        player.sessions = node.path("sessions").asLong(0);
-        player.playSeconds = node.path("playSeconds").asLong(0);
-        JsonNode stats = node.path("statistics");
-        if (stats.isArray()) {
-            for (JsonNode entry : stats) {
-                ReadPlayer.Statistic s = new ReadPlayer.Statistic();
-                s.name = entry.path("name").asText(null);
-                s.value = entry.path("value").asDouble(0);
-                s.rank = entry.path("rank").asInt(0);
-                if (s.name != null) {
-                    player.statistics.add(s);
-                    statCache.put(statKey(playerName, s.name), new CachedStat(s.value, System.currentTimeMillis()));
-                }
+        player.name = Json.str(node, "name");
+        player.uuid = Json.str(node, "uuid");
+        player.country = Json.str(node, "country");
+        player.referrer = Json.str(node, "referrer");
+        player.sessions = (long) Json.num(node, "sessions", 0);
+        player.playSeconds = (long) Json.num(node, "playSeconds", 0);
+        long now = System.currentTimeMillis();
+        for (Object entry : Json.list(node, "statistics")) {
+            ReadPlayer.Statistic s = new ReadPlayer.Statistic();
+            s.name = Json.str(entry, "name");
+            s.value = Json.num(entry, "value", 0);
+            s.rank = (int) Json.num(entry, "rank", 0);
+            if (s.name != null) {
+                player.statistics.add(s);
+                statCache.put(statKey(playerName, s.name), new CachedStat(s.value, now));
             }
         }
         return player;
@@ -303,27 +279,21 @@ public class IngestHttpClient {
 
     /** Full leaderboard for one stat (latest value per player, best first). Blocking; off the main thread only. */
     public ReadLeaderboard fetchLeaderboard(String statName, int limit) {
-        JsonNode root = readApiGet("/api/v1/server/leaderboard/" + encodePath(statName) + "?limit=" + Math.max(1, Math.min(100, limit)));
-        if (root == null) return null;
+        ReadResult r = readApiGet("/api/v1/server/leaderboard/" + encodePath(statName) + "?limit=" + Math.max(1, Math.min(100, limit)));
+        if (r == null || r.json() == null) return null;
+        Object root = r.json();
         ReadLeaderboard board = new ReadLeaderboard();
-        board.stat = textOrNull(root, "stat");
-        board.players = root.path("players").asInt(0);
-        JsonNode rows = root.path("leaderboard");
-        if (rows.isArray()) {
-            for (JsonNode entry : rows) {
-                ReadLeaderboard.Entry e = new ReadLeaderboard.Entry();
-                e.rank = entry.path("rank").asInt(0);
-                e.name = textOrNull(entry, "name");
-                e.uuid = textOrNull(entry, "uuid");
-                e.value = entry.path("value").asDouble(0);
-                board.leaderboard.add(e);
-            }
+        board.stat = Json.str(root, "stat");
+        board.players = (int) Json.num(root, "players", 0);
+        List<Object> rows = Json.list(root, "leaderboard");
+        for (Object entry : rows) {
+            ReadLeaderboard.Entry e = new ReadLeaderboard.Entry();
+            e.rank = (int) Json.num(entry, "rank", 0);
+            e.name = Json.str(entry, "name");
+            e.uuid = Json.str(entry, "uuid");
+            e.value = Json.num(entry, "value", 0);
+            board.leaderboard.add(e);
         }
         return board;
-    }
-
-    private static String textOrNull(JsonNode node, String field) {
-        JsonNode value = node.path(field);
-        return value.isMissingNode() || value.isNull() ? null : value.asText(null);
     }
 }

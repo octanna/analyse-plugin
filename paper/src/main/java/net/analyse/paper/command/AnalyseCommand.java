@@ -64,17 +64,8 @@ public class AnalyseCommand implements BasicCommand {
                     return;
                 }
                 sender.sendMessage(MM.deserialize(Chat.checking()));
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    boolean has = uc.checkForUpdates();
-                    if (has && uc.latestRelease() != null) {
-                        var r = uc.latestRelease();
-                        sender.sendMessage(MM.deserialize("  " + Chat.updateAvailable(plugin.getPluginVersion(), r.version(), r.htmlUrl())));
-                    } else if (uc.latestRelease() != null) {
-                        sender.sendMessage(MM.deserialize("  " + Chat.upToDate(plugin.getPluginVersion())));
-                    } else {
-                        sender.sendMessage(MM.deserialize(Chat.RED + "✕ Couldn't check for updates."));
-                    }
-                });
+                runInBackground(sender, () -> net.analyse.core.update.UpdateCommand.run(
+                        uc, plugin.updateTarget(), msg -> sender.sendMessage(MM.deserialize(msg))));
             }
             case "reload" -> {
                 if (!sender.hasPermission("analyse.admin")) {
@@ -100,7 +91,7 @@ public class AnalyseCommand implements BasicCommand {
                 try { if (plugin.getConfig() != null) { plugin.getConfig().set("api-key", key); plugin.saveConfig(); } } catch (Exception ignored) {}
                 plugin.reloadAnalyseConfig();
                 sender.sendMessage(MM.deserialize("  " + Chat.linked()));
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, plugin::flushSoon);
+                plugin.flushSoon();
             }
             case "optout" -> {
                 sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Opted out of analytics for this session. Restart to re-enable."));
@@ -145,17 +136,20 @@ public class AnalyseCommand implements BasicCommand {
                     target = found != null ? found : plugin.getServer().getPlayer(playerName);
                     if (target == null) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Player not found: " + Chat.WHITE + playerName)); return; }
                 } else if (sender instanceof org.bukkit.entity.Player p) { target = p; } else { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] <player> (console must name a player)"))); return; }
-                var ev = new net.analyse.core.model.CustomEvent();
-                ev.player = plugin.toPlayer(target);
-                ev.serverId = plugin.getServerId();
-                ev.eventName = eventName;
-                ev.value = value;
-                ev.occurredAt = java.time.Instant.now();
-                plugin.getQueue().offer(ev);
+                plugin.offer(new net.analyse.core.model.CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
                 sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " <#64748B>=" + value : "") + Chat.WHITE + " → " + target.getName()));
             }
             default -> sender.sendMessage(MM.deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>"));
+        }
+    }
+
+    /** Blocking work (network) for a command, on the plugin's bounded worker pool. */
+    private void runInBackground(CommandSender sender, Runnable task) {
+        try {
+            plugin.getDispatcher().worker().execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            sender.sendMessage(MM.deserialize(Chat.RED + "✕ Busy, try again in a moment."));
         }
     }
 

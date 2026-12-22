@@ -1,22 +1,35 @@
 package net.analyse.core.model;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
+import net.analyse.core.json.Json;
 
-@JsonInclude(JsonInclude.Include.NON_NULL)
 public class PlayerQuitEvent extends IngestEvent {
-    @JsonProperty("session_seconds")
     public Long sessionSeconds;
 
-    @JsonProperty("reason")
     public String reason;
+
+    /**
+     * The plugin-side session this quit closes (never serialised). The flush
+     * thread uses it to take exactly that session out of the online set once
+     * the quit is in a batch.
+     */
+    public transient Object session;
 
     public PlayerQuitEvent() {}
 
-    public PlayerQuitEvent(Player player, String serverId, Long sessionSeconds, String reason) {
+    public PlayerQuitEvent(Player player, Long sessionSeconds, String reason) {
         this.player = player;
-        this.serverId = serverId;
         this.sessionSeconds = sessionSeconds;
         this.reason = reason;
+    }
+
+    @Override
+    protected String type() {
+        return "player_quit";
+    }
+
+    @Override
+    protected void writeFields(Json.Obj o) {
+        o.num("session_seconds", sessionSeconds);
+        o.str("reason", reason);
     }
 }

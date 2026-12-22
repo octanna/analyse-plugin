@@ -1,48 +1,70 @@
 package net.analyse.core.model;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonSubTypes;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import net.analyse.core.json.Json;
 
+import java.net.InetAddress;
 import java.time.Instant;
 import java.util.Map;
 
-@JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "type")
-@JsonSubTypes({
-    @JsonSubTypes.Type(value = PlayerJoinEvent.class, name = "player_join"),
-    @JsonSubTypes.Type(value = PlayerQuitEvent.class, name = "player_quit"),
-    @JsonSubTypes.Type(value = StatEvent.class, name = "stat"),
-    @JsonSubTypes.Type(value = CustomEvent.class, name = "custom_event")
-})
+/**
+ * One event in a batch. Events are created on game threads, so creating
+ * one does no formatting at all: timestamps stay a {@code long}, addresses
+ * stay an {@link InetAddress}, and everything is turned into JSON on the
+ * flush thread by {@link #writeJson}.
+ */
 public abstract class IngestEvent {
-    @JsonProperty("occurred_at")
-    public Instant occurredAt = Instant.now();
+    /** Wall-clock time the event happened, epoch millis. */
+    public long occurredAtMs = System.currentTimeMillis();
 
-    @JsonProperty("player")
     public Player player;
 
-    @JsonProperty("server_id")
-    public String serverId;
-
-    @JsonProperty("meta")
     public Map<String, String> meta;
 
-    public static class Player {
-        @JsonProperty("uuid")
+    /** Wire name of the event type ("player_join", ...). */
+    protected abstract String type();
+
+    /** Type-specific fields. */
+    protected abstract void writeFields(Json.Obj o);
+
+    /** Serialises the event. Absent fields are omitted, which the server treats like null. */
+    public final void writeJson(StringBuilder sb) {
+        Json.Obj o = new Json.Obj(sb);
+        o.str("type", type());
+        o.str("occurred_at", Instant.ofEpochMilli(occurredAtMs).toString());
+        if (player != null) player.writeJson(o.raw("player"));
+        if (meta != null && !meta.isEmpty()) o.any("meta", meta);
+        writeFields(o);
+        o.end();
+    }
+
+    public static final class Player {
         public String uuid;
-        @JsonProperty("name")
         public String name;
-        @JsonProperty("hashed_ip")
-        public String hashedIp;
-        @JsonProperty("country_code")
+        /** Plugin-side country, normally null: the server looks it up from the IP. */
         public String countryCode;
         /** Raw IP, sent only so the dashboard can look up the country. Never stored. */
-        @JsonProperty("ip")
         public String ip;
+        /** Same as {@link #ip}, formatted lazily on the flush thread. Ignored when {@code ip} is set. */
+        public InetAddress address;
         /** "java" or "bedrock" (Bedrock via Geyser/Floodgate); null from older plugins. */
-        @JsonProperty("client_type")
         public String clientType;
+
+        public Player() {}
+
+        public Player(String uuid, String name) {
+            this.uuid = uuid;
+            this.name = name;
+        }
+
+        void writeJson(StringBuilder sb) {
+            String ipText = ip != null ? ip : address != null ? address.getHostAddress() : null;
+            new Json.Obj(sb)
+                .str("uuid", uuid)
+                .str("name", name)
+                .str("country_code", countryCode)
+                .str("ip", ipText)
+                .str("client_type", clientType)
+                .end();
+        }
     }
 }

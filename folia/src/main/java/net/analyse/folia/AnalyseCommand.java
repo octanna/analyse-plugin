@@ -56,12 +56,9 @@ public class AnalyseCommand implements BasicCommand {
                 var uc = plugin.getUpdateChecker();
                 if (uc == null || !plugin.getAnalyseConfig().isUpdateCheckEnabled()) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Update checker disabled.")); return; }
                 sender.sendMessage(MM.deserialize(Chat.checking()));
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    boolean has = uc.checkForUpdates();
-                    if (has && uc.latestRelease() != null) sender.sendMessage(MM.deserialize("  " + Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
-                    else if (uc.latestRelease() != null) sender.sendMessage(MM.deserialize("  " + Chat.upToDate(uc.currentVersion())));
-                    else sender.sendMessage(MM.deserialize(Chat.RED + "✕ Couldn't check for updates."));
-                });
+                // Folia has no global async scheduler: use the plugin's bounded worker pool.
+                try { plugin.getDispatcher().worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
+                        uc, plugin.updateTarget(), msg -> sender.sendMessage(MM.deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Busy, try again in a moment.")); }
             }
             case "reload" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
@@ -101,13 +98,7 @@ public class AnalyseCommand implements BasicCommand {
                     target = found != null ? found : plugin.getServer().getPlayer(playerName);
                     if (target == null) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Player not found: " + Chat.WHITE + playerName)); return; }
                 } else if (sender instanceof org.bukkit.entity.Player pl) { target = pl; } else { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] <player> (console must name a player)"))); return; }
-                var ev = new net.analyse.core.model.CustomEvent();
-                ev.player = plugin.toPlayer(target);
-                ev.serverId = plugin.getServerId();
-                ev.eventName = eventName;
-                ev.value = value;
-                ev.occurredAt = java.time.Instant.now();
-                plugin.getQueue().offer(ev);
+                plugin.offer(new net.analyse.core.model.CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
                 sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getName()));
             }

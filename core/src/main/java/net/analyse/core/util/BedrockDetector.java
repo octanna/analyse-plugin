@@ -1,6 +1,9 @@
 package net.analyse.core.util;
 
+import java.lang.reflect.Method;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -24,6 +27,10 @@ import java.util.function.Supplier;
  * </ol>
  * <p>Every reflection failure degrades to the next signal; the default is
  * {@code "java"}, so Java-only servers are unaffected.</p>
+ *
+ * <p>This runs in the join handler on the game thread, so class and method
+ * lookups are resolved once per classloader and cached (a failed
+ * {@code Class.forName} throws, which is far too slow to repeat per join).</p>
  */
 public final class BedrockDetector {
     public static final String JAVA = "java";
@@ -31,6 +38,15 @@ public final class BedrockDetector {
 
     private static final String GEYSER_API = "org.geysermc.geyser.api.GeyserApi";
     private static final String FLOODGATE_API = "org.geysermc.floodgate.api.FloodgateApi";
+
+    /** Resolved API handles per (class name, loader). {@link #MISSING} marks a lookup that failed. */
+    private static final Map<Object, Object> HANDLES = new ConcurrentHashMap<>();
+    private static final Object MISSING = new Object();
+
+    private record Key(String className, ClassLoader loader) {}
+
+    /** Static accessor + check method of one API, e.g. GeyserApi.api() + isBedrockPlayer(UUID). */
+    private record Handle(Method instance, Method check, Method fallback) {}
 
     private BedrockDetector() {}
 
@@ -52,52 +68,66 @@ public final class BedrockDetector {
 
     /** Floodgate's Bedrock UUID namespace: {@code 00000000-0000-0000-0009-…}. */
     static boolean isFloodgateUuid(UUID uuid) {
-        return uuid.toString().startsWith("00000000-0000-0000-0009-");
+        return uuid.getMostSignificantBits() == 0L && (uuid.getLeastSignificantBits() >>> 48) == 0x0009L;
     }
 
     private static boolean viaGeyser(UUID uuid, Supplier<ClassLoader> loader) {
+        Handle h = handle(GEYSER_API, loader, "api", "isBedrockPlayer", "connectionByUuid");
+        if (h == null) return false;
         try {
-            Class<?> api = load(GEYSER_API, loader);
-            if (api == null) return false;
-            Object instance = api.getMethod("api").invoke(null);
+            Object instance = h.instance().invoke(null);
             if (instance == null) return false;
-            try {
-                Object result = api.getMethod("isBedrockPlayer", UUID.class).invoke(instance, uuid);
-                return Boolean.TRUE.equals(result);
-            } catch (NoSuchMethodException ignored) {
-                // Older/newer Geyser API shape: a live connection means Bedrock.
-                Object conn = api.getMethod("connectionByUuid", UUID.class).invoke(instance, uuid);
-                return conn != null;
-            }
+            if (h.check() != null) return Boolean.TRUE.equals(h.check().invoke(instance, uuid));
+            // Older/newer Geyser API shape: a live connection means Bedrock.
+            return h.fallback() != null && h.fallback().invoke(instance, uuid) != null;
         } catch (Throwable ignored) {
             return false;
         }
     }
 
     private static boolean viaFloodgate(UUID uuid, Supplier<ClassLoader> loader) {
+        Handle h = handle(FLOODGATE_API, loader, "getInstance", "isFloodgatePlayer", null);
+        if (h == null || h.check() == null) return false;
         try {
-            Class<?> api = load(FLOODGATE_API, loader);
-            if (api == null) return false;
-            Object instance = api.getMethod("getInstance").invoke(null);
+            Object instance = h.instance().invoke(null);
             if (instance == null) return false;
-            Object result = api.getMethod("isFloodgatePlayer", UUID.class).invoke(instance, uuid);
-            return Boolean.TRUE.equals(result);
+            return Boolean.TRUE.equals(h.check().invoke(instance, uuid));
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    private static Class<?> load(String name, Supplier<ClassLoader> loader) {
+    private static Handle handle(String className, Supplier<ClassLoader> loader, String instanceMethod, String checkMethod, String fallbackMethod) {
         ClassLoader cl = null;
         try {
             cl = loader == null ? null : loader.get();
         } catch (Throwable ignored) {
             // fall through to our own loader below
         }
+        if (cl == null) cl = BedrockDetector.class.getClassLoader();
+        Key key = new Key(className, cl);
+        Object cached = HANDLES.get(key);
+        if (cached == null) {
+            cached = resolve(className, cl, instanceMethod, checkMethod, fallbackMethod);
+            HANDLES.put(key, cached);
+        }
+        return cached == MISSING ? null : (Handle) cached;
+    }
+
+    private static Object resolve(String className, ClassLoader cl, String instanceMethod, String checkMethod, String fallbackMethod) {
         try {
-            return Class.forName(name, true, cl != null ? cl : BedrockDetector.class.getClassLoader());
+            Class<?> api = Class.forName(className, true, cl);
+            Method instance = api.getMethod(instanceMethod);
+            Method check = null;
+            Method fallback = null;
+            try { check = api.getMethod(checkMethod, UUID.class); } catch (NoSuchMethodException ignored) { /* older API */ }
+            if (fallbackMethod != null) {
+                try { fallback = api.getMethod(fallbackMethod, UUID.class); } catch (NoSuchMethodException ignored) { /* newer API */ }
+            }
+            if (check == null && fallback == null) return MISSING;
+            return new Handle(instance, check, fallback);
         } catch (Throwable ignored) {
-            return null;
+            return MISSING;
         }
     }
 }

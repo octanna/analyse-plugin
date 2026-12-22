@@ -28,7 +28,12 @@ public final class Referrers {
         return reasonFor(virtualHost == null ? null : virtualHost.getHostString());
     }
 
-    static String reasonFor(String raw) {
+    /** The raw host string of a virtual host address, without resolving it. Null-safe. */
+    public static String hostOf(InetSocketAddress virtualHost) {
+        return virtualHost == null ? null : virtualHost.getHostString();
+    }
+
+    public static String reasonFor(String raw) {
         if (raw == null) return "missing";
         String h = raw;
         int nul = h.indexOf('\0');
@@ -36,22 +41,31 @@ public final class Referrers {
         h = h.trim().toLowerCase(Locale.ROOT);
         if (h.isEmpty()) return "missing";
         if (h.equals("localhost")) return "localhost";
-        if (h.matches("[0-9.]+(:\\d+)?") || h.contains(":")) return "ip";
+        if (h.indexOf(':') >= 0 || isDigitsAndDots(h, 0, h.length())) return "ip";
         return "missing";
     }
 
-    static String normalise(String raw) {
+    public static String normalise(String raw) {
         if (raw == null) return null;
         String h = raw;
         int nul = h.indexOf('\0'); // FML markers / BungeeCord IP forwarding data
         if (nul >= 0) h = h.substring(0, nul);
         h = h.trim().toLowerCase(Locale.ROOT);
-        if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
         int colon = h.lastIndexOf(':');
         if (colon > 0 && h.indexOf(':') == colon) h = h.substring(0, colon);
+        if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
         if (h.isEmpty() || h.length() > 255) return null;
         // Bare IPs (v4 or v6) and localhost say nothing about where a player came from.
-        if (h.matches("[0-9.]+") || h.contains(":") || h.equals("localhost")) return null;
+        if (h.indexOf(':') >= 0 || h.equals("localhost") || isDigitsAndDots(h, 0, h.length())) return null;
         return h;
+    }
+
+    private static boolean isDigitsAndDots(String s, int from, int to) {
+        if (from >= to) return false;
+        for (int i = from; i < to; i++) {
+            char c = s.charAt(i);
+            if (c != '.' && (c < '0' || c > '9')) return false;
+        }
+        return true;
     }
 }

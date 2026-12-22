@@ -5,32 +5,19 @@
     <parent>
         <groupId>net.analyse</groupId>
         <artifactId>analyse-parent</artifactId>
-        <version>0.2.0</version>
+        <version>0.3.1</version>
     </parent>
     <artifactId>analyse-core</artifactId>
     <packaging>jar</packaging>
     <name>Analyse Core</name>
 
+    <!-- No runtime dependencies: the JDK covers HTTP (java.net.http), gzip
+         and JSON/YAML are a few hundred lines in net.analyse.core. Every
+         platform jar stays small and nothing can clash with other plugins. -->
     <dependencies>
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-annotations</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.datatype</groupId>
-            <artifactId>jackson-datatype-jsr310</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.yaml</groupId>
-            <artifactId>snakeyaml</artifactId>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
         </dependency>
     </dependencies>
 </project>

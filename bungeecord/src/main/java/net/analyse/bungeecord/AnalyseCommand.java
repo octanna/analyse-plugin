@@ -7,10 +7,8 @@ import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.plugin.Command;
 import net.md_5.bungee.api.plugin.TabExecutor;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /** Mirrors the Velocity /analyse command (status/link/reload/event/referrer/update). */
 public class AnalyseCommand extends Command implements TabExecutor {
@@ -67,17 +65,8 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     return;
                 }
                 AnalyseBungeePlugin.send(sender, Chat.checking());
-                plugin.getProxy().getScheduler().schedule(plugin, () -> {
-                    boolean has = uc.checkForUpdates();
-                    if (has && uc.latestRelease() != null) {
-                        var r = uc.latestRelease();
-                        AnalyseBungeePlugin.send(sender, "  " + Chat.updateAvailable(uc.currentVersion(), r.version(), r.htmlUrl()));
-                    } else if (uc.latestRelease() != null) {
-                        AnalyseBungeePlugin.send(sender, "  " + Chat.upToDate(uc.currentVersion()));
-                    } else {
-                        AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Couldn't check for updates.");
-                    }
-                }, 0L, TimeUnit.SECONDS);
+                try { plugin.getDispatcher().worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
+                        uc, plugin.updateTarget(), msg -> AnalyseBungeePlugin.send(sender, msg))); } catch (java.util.concurrent.RejectedExecutionException ex) { AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Busy, try again in a moment."); }
             }
             case "link" -> {
                 if (denied(sender)) return;
@@ -131,13 +120,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     AnalyseBungeePlugin.send(sender, Chat.usage("/analyse event <name> [value] <player> (console must name a player)"));
                     return;
                 }
-                var ev = new CustomEvent();
-                ev.player = plugin.toPlayer(target);
-                ev.serverId = plugin.getServerId();
-                ev.eventName = eventName;
-                ev.value = value;
-                ev.occurredAt = Instant.now();
-                plugin.getQueue().offer(ev);
+                plugin.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
                 AnalyseBungeePlugin.send(sender, Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getName());
             }
