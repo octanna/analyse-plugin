@@ -10,11 +10,14 @@ import net.analyse.core.queue.EventQueue;
 import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.util.BedrockDetector;
 import net.analyse.core.util.ServerIds;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Collection;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
@@ -30,9 +33,9 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     private AnalyseConfig config;
     private FoliaPlayerListener listener;
     private Dispatcher dispatcher;
-    private UpdateChecker updateChecker;
+    private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.1";
+    private String pluginVersion = "0.3.2";
     private Logger log;
 
     @Override
@@ -54,13 +57,25 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
 
         listener = new FoliaPlayerListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
-        registerCommand("analyse", new AnalyseCommand(this));
+        // Paper requires JavaPlugin#registerCommand (no YAML). The command itself loads on first use.
+        registerCommand("analyse", new BasicCommand() {
+            private BasicCommand command;
 
-        updateChecker = new UpdateChecker(pluginVersion, "folia", dispatcher.transport(), log);
+            private synchronized BasicCommand command() {
+                if (command == null) command = new AnalyseCommand(AnalyseFoliaPlugin.this);
+                return command;
+            }
+
+            @Override
+            public void execute(CommandSourceStack source, String[] args) { command().execute(source, args); }
+
+            @Override
+            public Collection<String> suggest(CommandSourceStack source, String[] args) { return command().suggest(source, args); }
+        });
         if (config.isUpdateCheckEnabled()) {
             long hours = config.getUpdateCheckPeriodHours();
             dispatcher.scheduleBackground(() -> {
-                if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
             }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
@@ -140,7 +155,17 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     public Sessions getSessions() { return sessions; }
     public String getServerId() { return serverId; }
     public String getPluginVersion() { return pluginVersion; }
-    public UpdateChecker getUpdateChecker() { return updateChecker; }
+
+    /** Built on first use (the first check or a command), so enable doesn't load it. */
+    public synchronized UpdateChecker getUpdateChecker() {
+        if (updateChecker == null && dispatcher != null) {
+            updateChecker = new UpdateChecker(pluginVersion, "folia", dispatcher.transport(), log);
+        }
+        return updateChecker;
+    }
+
+    /** For join handlers: the checker if a check has run, else null. Never builds or waits. */
+    public UpdateChecker updateCheckerIfLoaded() { return updateChecker; }
 
     /**
      * Where {@code /analyse update} writes the new jar: the server's update

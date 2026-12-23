@@ -16,22 +16,16 @@ import java.util.Map;
  * and reads come from a cache refreshed in the background.
  */
 public final class AnalyseAPI {
-    private static volatile AnalysePaperPlugin plugin;
-
     private AnalyseAPI() {}
 
-    static void init(AnalysePaperPlugin p) {
-        plugin = p;
-    }
-
     public static void trackStat(Player player, String statName, double value) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return;
         p.offer(new StatEvent(p.toPlayer(player), statName, value));
     }
 
     public static void trackStat(String playerName, String uuid, String statName, double value) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null) return;
         p.offer(new StatEvent(new IngestEvent.Player(uuid, playerName), statName, value));
     }
@@ -41,14 +35,14 @@ public final class AnalyseAPI {
     }
 
     public static void trackCustomEvent(Player player, String eventName, Double value, Map<String, Object> props) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return;
         p.offer(new CustomEvent(p.toPlayer(player), eventName, value, props));
         p.flushSoon();
     }
 
     public static void trackCustomEvent(String playerName, String uuid, String eventName, Double value, Map<String, Object> props) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null) return;
         p.offer(new CustomEvent(new IngestEvent.Player(uuid, playerName), eventName, value, props));
         p.flushSoon();
@@ -67,7 +61,7 @@ public final class AnalyseAPI {
      * asynchronously. Unknown players/stats read as 0.
      */
     public static double getStat(Player player, String name) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null || name == null) return 0;
         var cache = p.getReadCache();
         if (cache != null) return cache.statValue(player.getName(), name);
@@ -89,7 +83,7 @@ public final class AnalyseAPI {
 
     /** Rank (1-based) of a player's latest stat value; 0 when unknown or unranked. Cached like {@link #getStat}. */
     public static int getStatRank(Player player, String name) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null || name == null) return 0;
         var cache = p.getReadCache();
         return cache == null ? 0 : cache.statRank(player.getName(), name);
@@ -97,7 +91,7 @@ public final class AnalyseAPI {
 
     /** Total playtime in seconds (closed sessions plus the online one); 0 when unknown. Cached like {@link #getStat}. */
     public static long getPlaySeconds(Player player) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return 0;
         var cache = p.getReadCache();
         return cache == null ? 0 : cache.playSeconds(player.getName());
@@ -105,7 +99,7 @@ public final class AnalyseAPI {
 
     /** Session count; 0 when unknown. Cached like {@link #getStat}. */
     public static long getSessions(Player player) {
-        var p = plugin;
+        var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return 0;
         var cache = p.getReadCache();
         return cache == null ? 0 : cache.sessions(player.getName());

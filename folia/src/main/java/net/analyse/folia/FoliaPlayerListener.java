@@ -24,7 +24,7 @@ public class FoliaPlayerListener implements Listener {
         var cfg = plugin.getAnalyseConfig();
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
-        var uc = plugin.getUpdateChecker();
+        var uc = plugin.updateCheckerIfLoaded();
         if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
             p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
         }

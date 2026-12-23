@@ -24,7 +24,7 @@ public class BungeePlayerListener implements Listener {
         var cfg = plugin.getAnalyseConfig();
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
-        var uc = plugin.getUpdateChecker();
+        var uc = plugin.updateCheckerIfLoaded();
         if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
             var r = uc.latestRelease();
             AnalyseBungeePlugin.send(p, Chat.updateAvailable(plugin.getPluginVersion(), r.version(), r.htmlUrl()));

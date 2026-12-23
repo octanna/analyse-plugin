@@ -6,8 +6,11 @@ import net.analyse.core.http.Transport;
 import net.analyse.core.model.AnalyseConfig;
 import net.analyse.core.model.BatchEnvelope;
 import net.analyse.core.model.IngestEvent;
+import net.analyse.core.model.PlayerJoinEvent;
 import net.analyse.core.model.PlayerQuitEvent;
 import net.analyse.core.queue.EventQueue;
+import net.analyse.core.util.BedrockDetector;
+import net.analyse.core.util.Referrers;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -43,10 +46,11 @@ import java.util.zip.Deflater;
  *   ... up to 60 s. New events wait in the bounded queue (10,000; overflow
  *   is dropped and counted).</li>
  *   <li><b>Small requests.</b> Bodies over 256 bytes are gzipped. Idle
- *   servers check in every 25 s instead of every batch interval. The
- *   full online list (the reconciliation heartbeat) goes out at most once a
- *   minute and on the first batch; joins and quits in between already carry
- *   every change.</li>
+ *   servers check in every 25 s instead of every batch interval, which
+ *   also keeps the connection warm (the JDK drops idle ones after 30 s, and
+ *   a new TLS handshake costs more than the request). The full online list
+ *   goes out on the first batch, every 5 minutes, and after anything was
+ *   lost; joins and quits in between already carry every change.</li>
  *   <li><b>Cheap for game threads.</b> {@link #offer} and {@link #flushSoon}
  *   are a queue insert and a compare-and-set. Serialising, compressing and
  *   formatting all happen on the flush thread.</li>
@@ -57,7 +61,7 @@ public final class Dispatcher {
     /** With no events to send, check in at most this often (the dashboard's timeout is 3 minutes). */
     static final long IDLE_HEARTBEAT_MS = 25_000;
     /** How often the full online list rides along for session reconciliation. */
-    static final long ONLINE_EVERY_MS = 60_000;
+    static final long ONLINE_EVERY_MS = 300_000;
     /** Joins and quits are coalesced for this long, then sent. */
     static final long SOON_DELAY_MS = 1_000;
     static final long MIN_BACKOFF_MS = 2_000;
@@ -80,10 +84,14 @@ public final class Dispatcher {
     private final Clock clock;
 
     private volatile AnalyseConfig config;
+    /** Built on first use, off the game thread; null after a config change until then. */
     private volatile IngestHttpClient http;
+    /** The client before the last config change, for its dropped-events notice. */
+    private IngestHttpClient previousHttp;
     private volatile boolean stopped;
     private ScheduledFuture<?> periodic;
     private int periodicSeconds;
+    private boolean heartbeatStarted;
 
     // ── Flush-thread state (only touched on exec) ──
     private Pending pending;
@@ -92,7 +100,9 @@ public final class Dispatcher {
     private long lastSentAtMs;
     private boolean everSent;
     private long lastOnlineSentAtMs;
-    private boolean onlineEverSent;
+    /** The server may have missed a join or quit: send the online list with the next batch. */
+    private boolean onlineStale = true;
+    private long droppedAtLastOnline;
     private boolean gzipEnabled = true;
     private boolean outageLogged;
     private final StringBuilder json = new StringBuilder(2048);
@@ -144,20 +154,20 @@ public final class Dispatcher {
      * freshly linked key is tried right away.
      */
     public synchronized void configure(AnalyseConfig cfg) {
-        IngestHttpClient previous = http;
-        IngestHttpClient next = new IngestHttpClient(transport, cfg.getEndpoint(), cfg.getApiKey(), log);
-        next.copyDroppedFrom(previous);
+        boolean reload = config != null;
+        if (http != null) previousHttp = http;
         this.config = cfg;
-        this.http = next;
+        this.http = null;
         if (periodic != null && periodicSeconds != cfg.getBatchIntervalSeconds()) {
             periodic.cancel(false);
             periodic = null;
             start();
         }
-        if (previous != null) {
+        if (reload) {
             runOnFlushThread(() -> {
                 failures = 0;
                 nextAttemptAtMs = Long.MIN_VALUE;
+                onlineStale = true; // the new key may belong to another server
             });
         }
     }
@@ -167,6 +177,40 @@ public final class Dispatcher {
         if (periodic != null || stopped || config == null) return;
         periodicSeconds = config.getBatchIntervalSeconds();
         periodic = exec.scheduleWithFixedDelay(this::tick, periodicSeconds, periodicSeconds, TimeUnit.SECONDS);
+        if (!heartbeatStarted) {
+            heartbeatStarted = true;
+            exec.schedule(this::heartbeat, IDLE_HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+            exec.schedule(Dispatcher::warmUp, 2, TimeUnit.SECONDS);
+        }
+    }
+
+    /**
+     * Flush thread: checks in exactly when a check-in is due. On the batch
+     * interval alone it would slip to 30 s or more, just after the idle
+     * connection was dropped.
+     */
+    private void heartbeat() {
+        tick();
+        long wait = IDLE_HEARTBEAT_MS - (clock.millis() - lastSentAtMs);
+        // Failing, paused or no key: the periodic tick handles those, look again later.
+        if (!everSent || wait <= 0) wait = IDLE_HEARTBEAT_MS;
+        try {
+            exec.schedule(this::heartbeat, wait, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) {
+            // shutting down
+        }
+    }
+
+    /**
+     * Loads the classes the first join and quit need. Paper rewrites every
+     * plugin class as it loads, so without this the first join would pay for
+     * it inside a tick.
+     */
+    private static void warmUp() {
+        new PlayerJoinEvent();
+        new PlayerQuitEvent();
+        Referrers.normalise("warm.up");
+        BedrockDetector.clientType(new UUID(1, 1), "warmup", null, null);
     }
 
     /**
@@ -259,7 +303,22 @@ public final class Dispatcher {
 
     public Transport transport() { return transport; }
     public EventQueue queue() { return queue; }
-    public IngestHttpClient http() { return http; }
+
+    /** The API client for the current config, built on first use. Null before {@link #configure}. */
+    public IngestHttpClient http() {
+        IngestHttpClient c = http;
+        if (c != null) return c;
+        synchronized (this) {
+            if (http == null && config != null) {
+                c = new IngestHttpClient(transport, config.getEndpoint(), config.getApiKey(), log);
+                c.copyDroppedFrom(previousHttp);
+                previousHttp = null;
+                http = c;
+            }
+            return http;
+        }
+    }
+
     public AnalyseConfig config() { return config; }
     /** True while the last send failed and a retry is scheduled. */
     public boolean isRetrying() { return failures > 0; }
@@ -284,7 +343,8 @@ public final class Dispatcher {
         try {
             flushRound(false);
         } catch (Throwable t) {
-            log.log(Level.WARNING, "Analyse: flush failed: " + t, t);
+            log.warning("Analyse: something went wrong while sending data. Will try again.");
+            log.log(Level.FINE, "Analyse: send error", t);
         }
     }
 
@@ -294,8 +354,7 @@ public final class Dispatcher {
 
     private void flushRound(boolean isFinal) {
         AnalyseConfig cfg = config;
-        IngestHttpClient client = http;
-        if (cfg == null || client == null) return;
+        if (cfg == null) return;
         if (!cfg.isConfigured()) {
             // No key (or an insecure endpoint): nothing can be sent, so don't hold memory.
             queue.clear();
@@ -303,16 +362,26 @@ public final class Dispatcher {
             pending = null;
             return;
         }
-        int rounds = isFinal ? 2 : MAX_BATCHES_PER_TICK;
-        for (int round = 0; round < rounds; round++) {
+        IngestHttpClient client = http();
+        // Only what was queued when this round began. Events that arrive while
+        // a request is in flight wait for their own send instead of each going
+        // out as a tiny extra request.
+        int backlog = queue.size();
+        for (int round = 0; round < MAX_BATCHES_PER_TICK; round++) {
             long now = clock.millis();
             if (!isFinal && now < nextAttemptAtMs) return;
             if (pending == null) {
-                boolean onlineDue = isFinal || !onlineEverSent || now - lastOnlineSentAtMs >= ONLINE_EVERY_MS;
+                boolean onlineDue = onlineStale || now - lastOnlineSentAtMs >= ONLINE_EVERY_MS
+                        || queue.droppedCount() != droppedAtLastOnline;
+                // At shutdown the list is only right once the last quit is in.
+                if (isFinal) onlineDue = queue.size() <= cfg.getMaxBatchSize();
                 boolean heartbeatDue = !everSent || now - lastSentAtMs >= IDLE_HEARTBEAT_MS;
                 if (queue.size() == 0 && !heartbeatDue && !isFinal) return;
                 if (queue.size() == 0 && isFinal && round > 0) return;
+                long dropped = queue.droppedCount();
                 pending = build(queue.drain(cfg.getMaxBatchSize()), onlineDue);
+                backlog -= pending.events();
+                if (onlineDue) droppedAtLastOnline = dropped;
             }
             Outcome outcome = attempt(client, pending);
             if (outcome == Outcome.NO_GZIP) {
@@ -326,7 +395,7 @@ public final class Dispatcher {
                     everSent = true;
                     if (pending.carriesOnline()) {
                         lastOnlineSentAtMs = now;
-                        onlineEverSent = true;
+                        onlineStale = false;
                     }
                     pending = null;
                     failures = 0;
@@ -335,10 +404,11 @@ public final class Dispatcher {
                         outageLogged = false;
                         log.info("Analyse: connection restored.");
                     }
-                    if (queue.size() == 0) return;
+                    if (queue.size() == 0 || (!isFinal && backlog <= 0)) return;
                 }
                 case RETRY -> {
                     failures++;
+                    onlineStale = !pending.carriesOnline();
                     nextAttemptAtMs = now + backoff(failures);
                     if (!outageLogged) {
                         outageLogged = true;
@@ -348,6 +418,7 @@ public final class Dispatcher {
                 }
                 case REJECTED, NO_GZIP -> {
                     pending = null;
+                    onlineStale = true;
                     failures = 0;
                     nextAttemptAtMs = now + REJECTED_PAUSE_MS;
                     return;

@@ -44,6 +44,8 @@ public class IngestHttpClient {
     private final Transport transport;
     private final Logger log;
     private final String endpoint;
+    /** The endpoint parsed once; null when the key must not be sent there. */
+    private final URI endpointUri;
     private final String apiKey;
 
     /** Custom events the server dropped from the last accepted batch (Free plan). Surfaced by /analyse status. */
@@ -62,6 +64,7 @@ public class IngestHttpClient {
         this.endpoint = endpoint == null ? "" : endpoint.trim();
         this.apiKey = apiKey;
         this.log = log;
+        this.endpointUri = Endpoints.isSecure(this.endpoint) ? URI.create(this.endpoint) : null;
     }
 
     /** Custom events dropped by the server in the most recent accepted batch (0 when none / plan allows them). */
@@ -92,8 +95,8 @@ public class IngestHttpClient {
         return false;
     }
 
-    private HttpRequest.Builder request(String url) {
-        return HttpRequest.newBuilder(URI.create(url))
+    private HttpRequest.Builder request(URI uri) {
+        return HttpRequest.newBuilder(uri)
                 .timeout(REQUEST_TIMEOUT)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("User-Agent", transport.userAgent());
@@ -108,8 +111,11 @@ public class IngestHttpClient {
             log.warning("Analyse: api-key not set, so no data is sent. Get one at https://useanalyse.com/dashboard/settings");
             return Outcome.REJECTED;
         }
-        if (!secure(endpoint)) return Outcome.REJECTED;
-        HttpRequest.Builder req = request(endpoint)
+        if (endpointUri == null) {
+            secure(endpoint); // warns once
+            return Outcome.REJECTED;
+        }
+        HttpRequest.Builder req = request(endpointUri)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body, 0, length));
         if (gzip) req.header("Content-Encoding", "gzip");
@@ -202,7 +208,7 @@ public class IngestHttpClient {
         String url = Endpoints.base(endpoint) + path;
         if (!secure(url)) return null;
         try {
-            HttpResponse<String> resp = transport.client().send(request(url).GET().build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> resp = transport.client().send(request(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
             int code = resp.statusCode();
             if (code < 200 || code >= 300) {
                 if (log.isLoggable(Level.FINE)) log.fine("Analyse read API " + path + " -> " + code);

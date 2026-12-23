@@ -14,6 +14,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import net.analyse.core.Dispatcher;
 import net.analyse.core.Sessions;
 import net.analyse.core.config.AnalyseConfigLoader;
+import net.analyse.core.config.ConfigFile;
 import net.analyse.core.model.*;
 import net.analyse.core.queue.EventQueue;
 import net.analyse.core.util.BedrockDetector;
@@ -29,7 +30,7 @@ import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.3.1",
+@Plugin(id = "analyse", name = "Analyse", version = "0.3.2",
         description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
@@ -42,8 +43,8 @@ public class AnalyseVelocityPlugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.3.1";
-    private UpdateChecker updateChecker;
+    private String pluginVersion = "0.3.2";
+    private volatile UpdateChecker updateChecker;
 
     @Inject
     public AnalyseVelocityPlugin(ProxyServer proxy, Logger log, @DataDirectory Path dataDirectory) {
@@ -59,6 +60,7 @@ public class AnalyseVelocityPlugin {
             pluginVersion = proxy.getPluginManager().fromInstance(this)
                     .flatMap(c -> c.getDescription().getVersion()).orElse(pluginVersion);
             serverId = ServerIds.resolve(dataDirectory, "velocity-default");
+            ensureDefaultConfig();
             loadConfig();
             dispatcher = new Dispatcher(pluginType, pluginVersion, serverId, sessions, log);
             dispatcher.configure(config);
@@ -68,12 +70,11 @@ public class AnalyseVelocityPlugin {
                 log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
             }
 
-            // update checker — GitHub Releases, on the plugin's worker pool
-            updateChecker = new UpdateChecker(pluginVersion, "velocity", dispatcher.transport(), log);
+
             if (config.isUpdateCheckEnabled()) {
                 long hours = config.getUpdateCheckPeriodHours();
                 dispatcher.scheduleBackground(() -> {
-                    if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+                    if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
                 }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
             }
 
@@ -132,7 +133,31 @@ public class AnalyseVelocityPlugin {
     }
 
     private void loadConfig() throws IOException {
-        config = AnalyseConfigLoader.load(dataDirectory.resolve("config.yml"), log);
+        config = AnalyseConfigLoader.load(configFile(), log);
+    }
+
+    private Path configFile() {
+        return dataDirectory.resolve("config.yml");
+    }
+
+    /** Velocity does not extract jar resources: copy the default config once. */
+    private void ensureDefaultConfig() {
+        try {
+            ConfigFile.writeDefault(configFile(), getClass().getResourceAsStream("/config.yml"));
+        } catch (IOException e) {
+            log.warning("Analyse: could not write the default config.yml: " + e.getMessage());
+        }
+    }
+
+    /** Saves one config.yml value. False (and logged) when the file could not be written. */
+    boolean saveConfigValue(String key, String value) {
+        try {
+            ConfigFile.set(configFile(), key, value);
+            return true;
+        } catch (IOException e) {
+            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            return false;
+        }
     }
 
     IngestEvent.Player toPlayer(Player p) {
@@ -164,7 +189,17 @@ public class AnalyseVelocityPlugin {
     public EventQueue getQueue() { return dispatcher == null ? null : dispatcher.queue(); }
     public String getServerId() { return serverId; }
     public ProxyServer getProxy() { return proxy; }
-    public UpdateChecker getUpdateChecker() { return updateChecker; }
+
+    /** Built on first use (the first check or a command), so enable doesn't load it. */
+    public synchronized UpdateChecker getUpdateChecker() {
+        if (updateChecker == null && dispatcher != null) {
+            updateChecker = new UpdateChecker(pluginVersion, "velocity", dispatcher.transport(), log);
+        }
+        return updateChecker;
+    }
+
+    /** For join handlers: the checker if a check has run, else null. Never builds or waits. */
+    public UpdateChecker updateCheckerIfLoaded() { return updateChecker; }
 
     private static class AnalyseCommand implements SimpleCommand {
         private final AnalyseVelocityPlugin plugin;
@@ -183,7 +218,7 @@ public class AnalyseVelocityPlugin {
                 var q = plugin.getQueue();
                 var cfg = plugin.getConfig();
                 if (q == null) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Not initialised"));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Analyse didn't start. Check the console for errors."));
                     return;
                 }
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
@@ -213,17 +248,19 @@ public class AnalyseVelocityPlugin {
             } else if (sub.equals("link")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 if (args.length < 2) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse link <api-key>"))); return; }
+                boolean saved = plugin.saveConfigValue("api-key", args[1]);
                 plugin.getConfig().setApiKey(args[1]);
                 plugin.dispatcher.configure(plugin.getConfig());
                 src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.linked()));
+                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.notSaved()));
                 plugin.flushSoon();
-            } else if (sub.equals("optout")) {
-                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Opted out of analytics for this session. Restart to re-enable."));
             } else if (sub.equals("referrer")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 if (args.length < 2) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse referrer <code>"))); return; }
+                boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getConfig().setDefaultReferrer(args[1]);
                 src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
+                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.notSaved()));
             } else if (sub.equals("event")) {
                 if (args.length < 2) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] [player]")));
@@ -278,6 +315,8 @@ public class AnalyseVelocityPlugin {
                 } catch (IOException e) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Reload failed: " + e.getMessage()));
                 }
+            } else {
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>"));
             }
         }
 
@@ -285,7 +324,7 @@ public class AnalyseVelocityPlugin {
         public java.util.List<String> suggest(Invocation invocation) {
             var args = invocation.arguments();
             if (args.length <= 1) {
-                return java.util.List.of("event", "link", "optout", "referrer", "reload", "status", "update");
+                return java.util.List.of("event", "link", "referrer", "reload", "status", "update");
             }
             if (args.length >= 3 && args[0].equalsIgnoreCase("event")) {
                 return plugin.proxy.getAllPlayers().stream().map(Player::getUsername).toList();

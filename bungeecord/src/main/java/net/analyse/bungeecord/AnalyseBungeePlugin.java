@@ -3,6 +3,7 @@ package net.analyse.bungeecord;
 import net.analyse.core.Dispatcher;
 import net.analyse.core.Sessions;
 import net.analyse.core.config.AnalyseConfigLoader;
+import net.analyse.core.config.ConfigFile;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.AnalyseConfig;
 import net.analyse.core.model.IngestEvent;
@@ -18,10 +19,8 @@ import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.plugin.Plugin;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
+import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
@@ -38,8 +37,8 @@ public class AnalyseBungeePlugin extends Plugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "bungeecord";
-    private String pluginVersion = "0.3.1";
-    private UpdateChecker updateChecker;
+    private String pluginVersion = "0.3.2";
+    private volatile UpdateChecker updateChecker;
     private Logger log;
 
     @Override
@@ -66,12 +65,11 @@ public class AnalyseBungeePlugin extends Plugin {
         getProxy().getPluginManager().registerListener(this, listener);
         getProxy().getPluginManager().registerCommand(this, new AnalyseCommand(this));
 
-        // update checker — GitHub Releases, on the plugin's worker pool
-        updateChecker = new UpdateChecker(pluginVersion, "bungeecord", dispatcher.transport(), log);
+
         if (config.isUpdateCheckEnabled()) {
             long hours = config.getUpdateCheckPeriodHours();
             dispatcher.scheduleBackground(() -> {
-                if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
             }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
@@ -86,12 +84,8 @@ public class AnalyseBungeePlugin extends Plugin {
             for (var p : getProxy().getPlayers()) listener.recordQuit(p);
         }
         // Final send, capped at 3s so a slow endpoint can't stall shutdown.
-        if (dispatcher != null) {
-            dispatcher.shutdown(3000);
-            log.info("Analyse BungeeCord disabled. Queue size: " + dispatcher.queue().size() + ", dropped: " + dispatcher.queue().droppedCount());
-        } else {
-            log.info("Analyse BungeeCord disabled.");
-        }
+        if (dispatcher != null) dispatcher.shutdown(3000);
+        log.info("Analyse disabled");
     }
 
     public void offer(IngestEvent event) {
@@ -112,34 +106,27 @@ public class AnalyseBungeePlugin extends Plugin {
         }
     }
 
-    /** BungeeCord does not extract jar resources to the data folder — copy the default config once. */
+    private Path configFile() {
+        return getDataFolder().toPath().resolve("config.yml");
+    }
+
+    /** BungeeCord does not extract jar resources: copy the default config once. */
     private void ensureDefaultConfig() {
         try {
-            var f = getDataFolder().toPath().resolve("config.yml");
-            if (Files.exists(f)) return;
-            try (InputStream in = getResourceAsStream("config.yml")) {
-                if (in != null) Files.copy(in, f);
-            }
-        } catch (IOException ignored) {
+            ConfigFile.writeDefault(configFile(), getResourceAsStream("config.yml"));
+        } catch (IOException e) {
+            log.warning("Analyse: could not write the default config.yml: " + e.getMessage());
         }
     }
 
-    /** Rewrites the {@code api-key:} line so {@code /analyse link} survives a restart. */
-    void saveApiKey(String key) {
+    /** Saves one config.yml value. False (and logged) when the file could not be written. */
+    boolean saveConfigValue(String key, String value) {
         try {
-            var f = getDataFolder().toPath().resolve("config.yml");
-            var lines = Files.exists(f) ? Files.readAllLines(f) : new ArrayList<String>();
-            boolean done = false;
-            for (int i = 0; i < lines.size(); i++) {
-                if (lines.get(i).startsWith("api-key:")) {
-                    lines.set(i, "api-key: \"" + key + "\"");
-                    done = true;
-                    break;
-                }
-            }
-            if (!done) lines.add(0, "api-key: \"" + key + "\"");
-            Files.write(f, lines, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
+            ConfigFile.set(configFile(), key, value);
+            return true;
+        } catch (IOException e) {
+            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            return false;
         }
     }
 
@@ -183,7 +170,17 @@ public class AnalyseBungeePlugin extends Plugin {
     public String getServerId() { return serverId; }
     public String getPluginType() { return pluginType; }
     public String getPluginVersion() { return pluginVersion; }
-    public UpdateChecker getUpdateChecker() { return updateChecker; }
+
+    /** Built on first use (the first check or a command), so enable doesn't load it. */
+    public synchronized UpdateChecker getUpdateChecker() {
+        if (updateChecker == null && dispatcher != null) {
+            updateChecker = new UpdateChecker(pluginVersion, "bungeecord", dispatcher.transport(), log);
+        }
+        return updateChecker;
+    }
+
+    /** For join handlers: the checker if a check has run, else null. Never builds or waits. */
+    public UpdateChecker updateCheckerIfLoaded() { return updateChecker; }
 
     /** BungeeCord has no update folder: {@code /analyse update} replaces this jar; it loads on restart. */
     public java.nio.file.Path updateTarget() { return UpdateChecker.ownJar(getClass()); }

@@ -27,6 +27,9 @@ class DispatcherTest {
 
     private HttpServer server;
     private final List<Req> requests = new CopyOnWriteArrayList<>();
+    /** Remote ports seen: one per connection. */
+    private final java.util.Set<Integer> clients = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile Runnable onRequest;
     /** 202, 503, 401, "hang", or "nogzip" (an older server that can't read gzip). */
     private volatile String mode = "202";
     private final AtomicLong now = new AtomicLong(1_000_000);
@@ -39,6 +42,9 @@ class DispatcherTest {
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.createContext("/api/v1/ingest", ex -> {
             byte[] raw = ex.getRequestBody().readAllBytes();
+            clients.add(ex.getRemoteAddress().getPort());
+            Runnable hook = onRequest;
+            if (hook != null) hook.run();
             String enc = ex.getRequestHeaders().getFirst("Content-Encoding");
             String m = mode;
             if (m.equals("hang")) {
@@ -114,7 +120,107 @@ class DispatcherTest {
         now.addAndGet(30_000);
         d.tick();
         assertEquals(4, requests.size());
-        assertNotNull(Json.path(requests.get(3).json(), "online"), "online list again after 60 s");
+        assertNull(Json.path(requests.get(3).json(), "online"), "still not due");
+        now.addAndGet(250_000);
+        d.tick();
+        assertNotNull(Json.path(requests.get(4).json(), "online"), "online list again after 5 minutes");
+    }
+
+    /** Anything the server may have missed is reconciled right away, not at the next 5 minute mark. */
+    @Test
+    void onlineListFollowsAnOutageARejectionAndAnOverflow() {
+        d.tick();
+        assertNotNull(Json.path(requests.get(0).json(), "online"));
+
+        mode = "503";
+        d.offer(stat(1));
+        d.tick();
+        mode = "202";
+        now.addAndGet(10_000);
+        d.offer(stat(2));
+        d.tick(); // the held batch, unchanged, then the queued event
+        assertNull(Json.path(requests.get(2).json(), "online"));
+        assertNotNull(Json.path(requests.get(3).json(), "online"), "after an outage");
+
+        mode = "401";
+        d.offer(stat(3));
+        d.tick();
+        mode = "202";
+        now.addAndGet(61_000);
+        d.tick();
+        assertNotNull(Json.path(requests.get(5).json(), "online"), "after a rejected batch");
+
+        for (int i = 0; i < Dispatcher.QUEUE_CAPACITY + 1; i++) d.offer(stat(i));
+        d.tick();
+        assertNotNull(Json.path(requests.get(6).json(), "online"), "after dropped events");
+        assertNull(Json.path(requests.get(7).json(), "online"), "once is enough");
+    }
+
+    /** Events that arrive while a request is in flight are not sent one by one behind it. */
+    @Test
+    void eventsArrivingMidRequestWaitForTheNextSend() {
+        onRequest = () -> d.offer(stat(1000));
+        d.offer(stat(1));
+        d.tick();
+        assertEquals(1, requests.size());
+        assertEquals(1, d.queue().size(), "kept, not lost");
+        onRequest = null;
+        d.tick();
+        assertEquals(2, requests.size());
+        assertEquals(0, d.queue().size());
+    }
+
+    @Test
+    void shutdownSendsEveryQuitAndOneOnlineList() {
+        for (int i = 0; i < 450; i++) sessions.joined(new IngestEvent.Player("u" + i, "p" + i), 0);
+        for (int i = 0; i < 450; i++) d.quit("u" + i, () -> null, "quit");
+        d.shutdown(3_000);
+        int quits = 0, lists = 0;
+        for (Req r : requests) {
+            quits += Json.list(r.json(), "events").size();
+            if (Json.path(r.json(), "online") != null) lists++;
+        }
+        assertEquals(450, quits);
+        assertEquals(1, lists);
+        assertEquals(List.of(), Json.list(requests.get(requests.size() - 1).json(), "online"));
+    }
+
+    @Test
+    void reloadUsesTheNewKeyAndKeepsTheDroppedNotice() {
+        d.offer(stat(1));
+        d.tick();
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setApiKey("anl_new");
+        d.configure(cfg);
+        assertEquals(2, d.http().getDroppedCustomEvents());
+        d.offer(stat(2));
+        assertDoesNotThrow(() -> d.submitTick().get()); // after the reload's own flush-thread task
+        assertEquals("Bearer anl_new", requests.get(1).auth());
+        assertNotNull(Json.path(requests.get(1).json(), "online"), "a new key gets the online list");
+    }
+
+    /**
+     * Real clock and schedule: the idle check-in comes at 25 s even when the
+     * batch interval is longer, and reuses the first connection (the JDK drops
+     * an idle one after 30 s, and a new TLS handshake costs more than the
+     * request).
+     */
+    @Test
+    void idleCheckInKeepsTheConnection() throws Exception {
+        Dispatcher real = new Dispatcher("paper", "0.3.2", "srv", new Sessions(), Logger.getAnonymousLogger());
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setBatchIntervalSeconds(300);
+        real.configure(cfg);
+        real.start();
+        real.flushSoon();
+        try {
+            long until = System.nanoTime() + 32_000_000_000L;
+            while (requests.size() < 2 && System.nanoTime() < until) Thread.sleep(100);
+            assertEquals(2, requests.size());
+            assertEquals(1, clients.size(), "same connection");
+        } finally {
+            real.shutdown(1_000);
+        }
     }
 
     @Test
