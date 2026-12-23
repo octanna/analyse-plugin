@@ -2,11 +2,12 @@ name: Build Plugins
 
 on:
   push:
-    paths:
-      - "plugin/**"
+    branches: [main]
   pull_request:
-    paths:
-      - "plugin/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -18,16 +19,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
       - name: Build with Maven
-        run: |
-          mvn -Dmaven.repo.local=/tmp/m2 -DskipTests verify
-        working-directory: plugin
+        run: mvn -B verify
       - name: Upload jars
         uses: actions/upload-artifact@v4
         with:
           name: analyse-plugins
+          if-no-files-found: error
           path: |
-            plugin/paper/target/*.jar
-            plugin/folia/target/*.jar
-            plugin/velocity/target/*.jar
-            plugin/bungeecord/target/*.jar
+            paper/target/analyse-paper.jar
+            folia/target/analyse-folia.jar
+            velocity/target/analyse-velocity.jar
+            bungeecord/target/analyse-bungeecord.jar
