@@ -74,7 +74,6 @@ public class AnalyseCommand implements BasicCommand {
                 sender.sendMessage(MM.deserialize("  " + Chat.linked()));
                 plugin.flushSoon();
             }
-            case "optout" -> { sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Opted out of analytics for this session. Restart to re-enable.")); }
             case "referrer" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
                 if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse referrer <code>"))); return; }
@@ -108,7 +107,7 @@ public class AnalyseCommand implements BasicCommand {
 
     @Override
     public java.util.Collection<String> suggest(CommandSourceStack source, String... args) {
-        if (args.length <= 1) return List.of("event", "link", "optout", "referrer", "reload", "status", "update");
+        if (args.length <= 1) return List.of("event", "link", "referrer", "reload", "status", "update");
         if (args.length >= 3 && args[0].equalsIgnoreCase("event")) {
             var online = new ArrayList<String>();
             for (var p : plugin.getServer().getOnlinePlayers()) online.add(p.getName());

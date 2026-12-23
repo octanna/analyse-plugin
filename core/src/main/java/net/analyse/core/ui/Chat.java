@@ -66,7 +66,9 @@ public final class Chat {
     public static String downloading(String next) { return BLUE + "Downloading " + WHITE + esc(next); }
     public static String downloaded(String next) { return GREEN + "✓ Downloaded " + WHITE + esc(next) + GREY + ". Restart the server to finish."; }
     public static String updateFailed(String why) { return RED + "✕ " + ORANGE + esc(why); }
-    public static String linked() { return GREEN + "✓ Linked. Next batch in ~1s"; }
+    public static String linked() { return GREEN + "✓ API key set. Connecting now."; }
+    /** The value is in use, but config.yml could not be written. */
+    public static String notSaved() { return ORANGE + "Couldn't write config.yml, so this is lost at the next restart. Check the console."; }
     public static String reloaded() { return GREEN + "✓ Config reloaded"; }
     public static String usage(String s) { return GREY + "Usage: " + WHITE + s; }
     public static String denied() { return RED + "✕ " + ORANGE + "You don't have permission (" + WHITE + "analyse.admin" + ORANGE + ")"; }

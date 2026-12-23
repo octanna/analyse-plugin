@@ -39,7 +39,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 var q = plugin.getQueue();
                 var cfg = plugin.getAnalyseConfig();
                 if (q == null) {
-                    AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Not initialised");
+                    AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Analyse didn't start. Check the console for errors.");
                     return;
                 }
                 AnalyseBungeePlugin.send(sender, Chat.statusLine(cfg.isConfigured(), q.droppedCount()));
@@ -74,9 +74,11 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     AnalyseBungeePlugin.send(sender, Chat.usage("/analyse link <api-key>"));
                     return;
                 }
-                plugin.saveApiKey(args[1]);
-                plugin.reloadAnalyseConfig();
+                boolean saved = plugin.saveConfigValue("api-key", args[1]);
+                plugin.getAnalyseConfig().setApiKey(args[1]);
+                plugin.getDispatcher().configure(plugin.getAnalyseConfig());
                 AnalyseBungeePlugin.send(sender, "  " + Chat.linked());
+                if (!saved) AnalyseBungeePlugin.send(sender, "  " + Chat.notSaved());
                 plugin.flushSoon();
             }
             case "reload" -> {
@@ -84,15 +86,16 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 plugin.reloadAnalyseConfig();
                 AnalyseBungeePlugin.send(sender, "  " + Chat.reloaded());
             }
-            case "optout" -> AnalyseBungeePlugin.send(sender, Chat.GREEN + "✓ " + Chat.WHITE + "Opted out of analytics for this session. Restart to re-enable.");
             case "referrer" -> {
                 if (denied(sender)) return;
                 if (args.length < 2) {
                     AnalyseBungeePlugin.send(sender, Chat.usage("/analyse referrer <code>"));
                     return;
                 }
+                boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getAnalyseConfig().setDefaultReferrer(args[1]);
                 AnalyseBungeePlugin.send(sender, "  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]);
+                if (!saved) AnalyseBungeePlugin.send(sender, "  " + Chat.notSaved());
             }
             case "event" -> {
                 if (denied(sender)) return;
@@ -131,7 +134,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
     @Override
     public Iterable<String> onTabComplete(CommandSender sender, String[] args) {
         if (args.length <= 1) {
-            return List.of("event", "link", "optout", "referrer", "reload", "status", "update");
+            return List.of("event", "link", "referrer", "reload", "status", "update");
         }
         if (args.length >= 3 && args[0].equalsIgnoreCase("event")) {
             var online = new ArrayList<String>();

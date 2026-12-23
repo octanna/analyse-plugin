@@ -14,11 +14,14 @@ import net.analyse.core.util.ServerIds;
 import net.analyse.paper.command.AnalyseCommand;
 import net.analyse.paper.listener.PlayerListener;
 import net.analyse.paper.placeholder.AnalyseExpansion;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Collection;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
@@ -30,16 +33,18 @@ import java.util.logging.Logger;
  */
 public class AnalysePaperPlugin extends JavaPlugin {
     private static AnalysePaperPlugin INSTANCE;
+    /** Set while the plugin can take events; read by AnalyseAPI from any thread. */
+    private static volatile AnalysePaperPlugin ready;
     private final String pluginType = "paper";
     private final Logger log = getLogger();
     private final Sessions sessions = new Sessions();
     private AnalyseConfig config;
     private PlayerListener listener;
     private Dispatcher dispatcher;
-    private ReadCache readCache;
-    private UpdateChecker updateChecker;
+    private volatile ReadCache readCache;
+    private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.1";
+    private String pluginVersion = "0.3.2";
 
     @Override
     public void onEnable() {
@@ -59,13 +64,10 @@ public class AnalysePaperPlugin extends JavaPlugin {
         dispatcher.configure(config);
         dispatcher.start();
 
-        // Server Read API cache for AnalyseAPI + PlaceholderAPI. Refreshes run
-        // on the bounded worker pool; reads never block the main thread.
-        readCache = new ReadCache(dispatcher.http(), dispatcher.worker());
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
             try {
-                new AnalyseExpansion(readCache, pluginVersion).register();
-                log.info("Analyse: PlaceholderAPI expansion registered (%analyse_...%).");
+                new AnalyseExpansion(getReadCache(), pluginVersion).register();
+                log.info("Analyse: PlaceholderAPI placeholders are ready.");
             } catch (Throwable e) {
                 log.warning("Analyse: could not register the PlaceholderAPI expansion: " + e.getMessage());
             }
@@ -74,25 +76,37 @@ public class AnalysePaperPlugin extends JavaPlugin {
         listener = new PlayerListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
 
-        // command — Paper requires JavaPlugin#registerCommand (no YAML)
-        registerCommand("analyse", new AnalyseCommand(this));
+        // Paper requires JavaPlugin#registerCommand (no YAML). The command itself loads on first use.
+        registerCommand("analyse", new BasicCommand() {
+            private BasicCommand command;
 
-        AnalyseAPI.init(this);
+            private synchronized BasicCommand command() {
+                if (command == null) command = new AnalyseCommand(AnalysePaperPlugin.this);
+                return command;
+            }
 
-        updateChecker = new UpdateChecker(pluginVersion, "paper", dispatcher.transport(), log);
+            @Override
+            public void execute(CommandSourceStack source, String[] args) { command().execute(source, args); }
+
+            @Override
+            public Collection<String> suggest(CommandSourceStack source, String[] args) { return command().suggest(source, args); }
+        });
+
         if (config.isUpdateCheckEnabled()) {
             long hours = config.getUpdateCheckPeriodHours();
             dispatcher.scheduleBackground(() -> {
-                if (updateChecker.isStale((int) hours)) updateChecker.checkForUpdates();
+                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
             }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
+        ready = this;
         log.info("Analyse enabled");
         log.fine("Analyse server-id=" + serverId + ", endpoint=" + config.getEndpoint());
     }
 
     @Override
     public void onDisable() {
+        ready = null;
         // Players still online at shutdown may not get a quit event before we're
         // disabled; close their sessions so they don't stay "online".
         if (listener != null) {
@@ -101,9 +115,8 @@ public class AnalysePaperPlugin extends JavaPlugin {
         if (dispatcher != null) {
             // Final send off the main thread, capped at 3s so a slow endpoint can't stall shutdown.
             dispatcher.shutdown(3000);
-            log.info("Analyse disabled. Queue size: " + dispatcher.queue().size() + ", dropped: " + dispatcher.queue().droppedCount());
+            log.info("Analyse disabled");
         }
-        AnalyseAPI.init(null);
         INSTANCE = null;
     }
 
@@ -156,14 +169,40 @@ public class AnalysePaperPlugin extends JavaPlugin {
         return null;
     }
 
+    /** The enabled plugin, or null before enable finishes and after disable. */
+    static AnalysePaperPlugin ready() { return ready; }
     public static AnalysePaperPlugin getInstance() { return INSTANCE; }
     public AnalyseConfig getAnalyseConfig() { return config; }
     public EventQueue getQueue() { return dispatcher.queue(); }
     public IngestHttpClient getHttpClient() { return dispatcher == null ? null : dispatcher.http(); }
     public Dispatcher getDispatcher() { return dispatcher; }
-    public ReadCache getReadCache() { return readCache; }
+
+    /**
+     * Server Read API cache for AnalyseAPI and PlaceholderAPI, built on first
+     * use. Refreshes run on the bounded worker pool; reads never block the
+     * main thread.
+     */
+    public ReadCache getReadCache() {
+        ReadCache c = readCache;
+        if (c != null || dispatcher == null) return c;
+        synchronized (this) {
+            if (readCache == null) readCache = new ReadCache(dispatcher.http(), dispatcher.worker());
+            return readCache;
+        }
+    }
+
     public Sessions getSessions() { return sessions; }
-    public UpdateChecker getUpdateChecker() { return updateChecker; }
+
+    /** Built on first use (the first check or a command), so enable doesn't load it. */
+    public synchronized UpdateChecker getUpdateChecker() {
+        if (updateChecker == null && dispatcher != null) {
+            updateChecker = new UpdateChecker(pluginVersion, "paper", dispatcher.transport(), log);
+        }
+        return updateChecker;
+    }
+
+    /** For join handlers: the checker if a check has run, else null. Never builds or waits. */
+    public UpdateChecker updateCheckerIfLoaded() { return updateChecker; }
 
     /**
      * Where {@code /analyse update} writes the new jar: the server's update

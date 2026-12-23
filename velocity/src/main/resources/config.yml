@@ -1,14 +1,20 @@
 # Analyse for Velocity proxies
+# Get your key from https://useanalyse.com/dashboard/settings
 api-key: ""
+# Where data is sent. Leave this as is. No ports need opening.
 endpoint: "https://useanalyse.com/api/v1/ingest"
+# How often to send data, in seconds. Joins and quits are sent right away.
 batch-interval-seconds: 10
+# Most events to send at once
 max-batch-size: 100
+# Log level: INFO | DEBUG
 log-level: "INFO"
 # Send the player's IP so the dashboard can show their country.
 # Only the country code is stored; the IP is discarded.
 send-ip-for-country: true
-# Share player sessions with your backend servers
-forward-to-backends: true
+# Referrer code added to new players (for example from /analyse referrer <code>)
+default-referrer: ""
+# Check for new plugin versions on startup and every period-hours.
 update-check:
   enabled: true
   period-hours: 24
