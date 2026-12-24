@@ -13,7 +13,7 @@ Player analytics for Minecraft servers. The plugin sends data to [useanalyse.com
 
 ## Setup
 
-These steps are for jars built from this source. Paper covers Spigot and Purpur (1.21+). Folia, Velocity and BungeeCord have their own jars.
+These steps are for jars built from this source. The Paper jar is for Paper and Purpur (1.21+), not Spigot. Folia, Velocity and BungeeCord have their own jars.
 
 1. Put the jar in `plugins/` and start the server.
 2. Copy your API key from [your dashboard settings](https://www.useanalyse.com/dashboard/settings).
@@ -34,9 +34,9 @@ All need the `analyse.admin` permission.
 | `/analyse reload` | Reloads the config |
 | `/analyse event <name> [value] [player]` | Sends a custom event |
 | `/analyse referrer <code>` | Sets the referrer for players who join by IP |
-| `/analyse update` | Checks GitHub for a new release |
+| `/analyse update` | Checks GitHub, which has no releases. Use the download link above |
 
-Custom events need a Pro plan.
+Custom events need a Pro or Network plan.
 
 ## What gets sent
 
