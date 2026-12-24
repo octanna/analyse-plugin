@@ -45,8 +45,19 @@ public final class Sessions {
 
     private final ConcurrentHashMap<String, Session> online = new ConcurrentHashMap<>();
 
+    /**
+     * Players whose closed session was just retired, with the time it was.
+     * A second quit for the same session that arrives after the flush thread
+     * retired it (quit event racing the shutdown sweep) must not look like a
+     * player who joined before the plugin loaded, or the server gets two quits.
+     */
+    private final ConcurrentHashMap<String, Long> recentlyClosed = new ConcurrentHashMap<>();
+    private static final long RECENT_CLOSE_MS = 30_000;
+    private static final int RECENT_CLOSE_MAX = 4096;
+
     /** Starts a session. A session still in the map (missed quit) is replaced; the server closes it on this join. */
     public void joined(IngestEvent.Player player, long atMs) {
+        recentlyClosed.remove(player.uuid);
         online.put(player.uuid, new Session(atMs, player, false));
     }
 
@@ -60,6 +71,8 @@ public final class Sessions {
         while (true) {
             Session s = online.get(uuid);
             if (s == null) {
+                Long closedAt = recentlyClosed.get(uuid);
+                if (closedAt != null && atMs - closedAt < RECENT_CLOSE_MS) return null; // already closed and sent
                 Session untracked = new Session(atMs, fallback.get(), true);
                 if (online.putIfAbsent(uuid, untracked) != null) continue; // a join or close raced us: re-read
                 return quitFor(untracked, 0, reason, atMs);
@@ -89,7 +102,11 @@ public final class Sessions {
 
     /** One quit that will never be sent (queue full): drop its session so it can't linger online. */
     void retire(PlayerQuitEvent q) {
-        if (q.session instanceof Session s && q.player != null) online.remove(q.player.uuid, s);
+        if (q.session instanceof Session s && q.player != null && online.remove(q.player.uuid, s)) {
+            long now = System.currentTimeMillis();
+            recentlyClosed.put(q.player.uuid, now);
+            if (recentlyClosed.size() > RECENT_CLOSE_MAX) recentlyClosed.values().removeIf(t -> now - t >= RECENT_CLOSE_MS);
+        }
     }
 
     /** Drops every closed session (their quits were discarded with the queue). */
