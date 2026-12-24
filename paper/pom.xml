@@ -5,11 +5,11 @@
     <parent>
         <groupId>net.analyse</groupId>
         <artifactId>analyse-parent</artifactId>
-        <version>0.3.2</version>
+        <version>0.3.3</version>
     </parent>
     <artifactId>analyse-paper</artifactId>
     <packaging>jar</packaging>
-    <name>Analyse Paper Plugin (Paper/Spigot/Purpur)</name>
+    <name>Analyse Paper Plugin (Paper/Purpur)</name>
 
     <repositories>
         <repository>

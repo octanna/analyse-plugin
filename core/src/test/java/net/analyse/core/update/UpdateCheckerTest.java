@@ -123,11 +123,32 @@ class UpdateCheckerTest {
         UpdateChecker uc = checker("0.3.0");
         assertTrue(uc.checkForUpdates());
         var e = assertThrows(UpdateChecker.UpdateException.class, () -> uc.install(target));
-        assertTrue(e.getMessage().contains("checksum"));
+        assertTrue(e.getMessage().contains("safety check"));
         assertEquals("current jar", Files.readString(target));
         try (var s = Files.list(dir)) {
             assertEquals(1, s.count(), "temp file removed");
         }
+    }
+
+    @Test
+    void statusSaysUpToDateOnlyAfterACheckThatWorked() throws Exception {
+        UpdateChecker uc = checker("0.3.1");
+        String before = UpdateCommand.statusLine(uc);
+        assertTrue(before.contains("0.3.1"));
+        assertFalse(before.contains("Up to date") || before.contains("Couldn't"));
+
+        manifest = manifestFor("0.3.1", sha(JAR));
+        uc.checkForUpdates();
+        assertTrue(UpdateCommand.statusLine(uc).contains("Up to date"));
+
+        manifest = "not json";
+        uc.checkForUpdates();
+        assertTrue(UpdateCommand.statusLine(uc).contains("Couldn't check for updates"));
+        assertFalse(UpdateCommand.statusLine(uc).contains("Up to date"));
+        var said = new java.util.ArrayList<String>();
+        UpdateCommand.run(uc, null, said::add);
+        assertEquals(1, said.size());
+        assertTrue(said.get(0).contains("Couldn't check for updates"));
     }
 
     @Test

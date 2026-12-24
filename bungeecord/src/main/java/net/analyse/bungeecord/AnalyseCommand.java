@@ -48,14 +48,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     AnalyseBungeePlugin.send(sender, "  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents()));
                 }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null) {
-                    if (uc.isUpdateAvailable() && uc.latestRelease() != null) {
-                        var r = uc.latestRelease();
-                        AnalyseBungeePlugin.send(sender, "  " + Chat.updateAvailable(uc.currentVersion(), r.version(), r.htmlUrl()));
-                    } else {
-                        AnalyseBungeePlugin.send(sender, "  " + Chat.upToDate(uc.currentVersion()));
-                    }
-                }
+                if (uc != null) AnalyseBungeePlugin.send(sender, "  " + net.analyse.core.update.UpdateCommand.statusLine(uc));
             }
             case "update" -> {
                 if (denied(sender)) return;

@@ -37,7 +37,7 @@ public class AnalyseBungeePlugin extends Plugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "bungeecord";
-    private String pluginVersion = "0.3.2";
+    private String pluginVersion = "0.3.3";
     private volatile UpdateChecker updateChecker;
     private Logger log;
 
@@ -74,7 +74,7 @@ public class AnalyseBungeePlugin extends Plugin {
         }
 
         log.info("Analyse enabled");
-        log.fine("Analyse server-id=" + serverId);
+        dispatcher.log().fine("Server ID: " + serverId);
     }
 
     @Override
@@ -174,7 +174,7 @@ public class AnalyseBungeePlugin extends Plugin {
     /** Built on first use (the first check or a command), so enable doesn't load it. */
     public synchronized UpdateChecker getUpdateChecker() {
         if (updateChecker == null && dispatcher != null) {
-            updateChecker = new UpdateChecker(pluginVersion, "bungeecord", dispatcher.transport(), log);
+            updateChecker = new UpdateChecker(pluginVersion, "bungeecord", dispatcher.transport(), dispatcher.log());
         }
         return updateChecker;
     }

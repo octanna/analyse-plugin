@@ -62,6 +62,9 @@ public final class Chat {
         return GREEN + "✓ Update available  " + WHITE + esc(cur) + " → " + BLUE_LIGHT + esc(next) + GREY + "  " + BLUE + esc(url);
     }
     public static String upToDate(String cur) { return GREEN + "✓ Up to date  " + WHITE + cur; }
+    /** No answer yet, or checks are off: the version without a claim about it. */
+    public static String version(String cur) { return GREY + "Version " + WHITE + cur; }
+    public static String checkFailed(String cur) { return version(cur) + GREY + ". Couldn't check for updates."; }
     public static String checking() { return BLUE + "Checking for updates"; }
     public static String downloading(String next) { return BLUE + "Downloading " + WHITE + esc(next); }
     public static String downloaded(String next) { return GREEN + "✓ Downloaded " + WHITE + esc(next) + GREY + ". Restart the server to finish."; }

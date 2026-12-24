@@ -109,7 +109,7 @@ public class UpdateChecker {
     public boolean checkForUpdates() {
         try {
             if (!Endpoints.isSecure(manifestUrl)) {
-                log.fine("Analyse update check skipped: manifest URL is not HTTPS");
+                log.fine("Couldn't check for updates: the address must start with https://.");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
@@ -122,13 +122,13 @@ public class UpdateChecker {
             HttpResponse<String> resp = transport.client().send(req, HttpResponse.BodyHandlers.ofString());
             int code = resp.statusCode();
             if (code < 200 || code >= 300 || resp.body() == null) {
-                log.fine("Analyse update check: HTTP " + code);
+                log.fine("Couldn't check for updates: the server answered " + code + ".");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
             ReleaseInfo info = parseManifest(resp.body(), manifestUrl, platform);
             if (info == null) {
-                log.fine("Analyse update check: unreadable response");
+                log.fine("Couldn't check for updates: the answer wasn't readable.");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
@@ -140,7 +140,7 @@ public class UpdateChecker {
                 log.info("Analyse update available: " + currentVersion + " -> " + info.version()
                         + ". Run /analyse update to install it.");
             } else {
-                log.fine("Analyse up to date (" + currentVersion + ")");
+                log.fine("Analyse " + currentVersion + " is up to date.");
             }
             return isUpdateAvailable();
         } catch (InterruptedException e) {
@@ -148,7 +148,7 @@ public class UpdateChecker {
             checkFailed = true;
             return isUpdateAvailable();
         } catch (IOException | RuntimeException e) {
-            log.fine("Analyse update check failed: " + e.getMessage());
+            log.fine("Couldn't check for updates: " + e);
             checkFailed = true;
             return isUpdateAvailable();
         }
@@ -219,8 +219,8 @@ public class UpdateChecker {
             tmp = Files.createTempFile(dir, ".analyse-", ".part");
             String got = download(r.downloadUrl(), tmp);
             if (!MessageDigest.isEqual(got.getBytes(), r.sha256().getBytes())) {
-                log.warning("Analyse update rejected: checksum mismatch for " + r.downloadUrl());
-                throw new UpdateException("Download didn't match its checksum. Nothing was changed.");
+                log.warning("Analyse: the update didn't pass its safety check, so it wasn't installed.");
+                throw new UpdateException("The download didn't pass its safety check. Nothing was changed.");
             }
             try {
                 Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -236,7 +236,7 @@ public class UpdateChecker {
             Thread.currentThread().interrupt();
             throw new UpdateException("Download interrupted.");
         } catch (IOException | RuntimeException e) {
-            log.fine("Analyse update download failed: " + e);
+            log.fine("Couldn't download the update: " + e);
             throw new UpdateException("Couldn't download the update.");
         } finally {
             if (tmp != null) {

@@ -30,7 +30,7 @@ import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.3.2",
+@Plugin(id = "analyse", name = "Analyse", version = "0.3.3",
         description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
@@ -43,7 +43,7 @@ public class AnalyseVelocityPlugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.3.2";
+    private String pluginVersion = "0.3.3";
     private volatile UpdateChecker updateChecker;
 
     @Inject
@@ -80,9 +80,9 @@ public class AnalyseVelocityPlugin {
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
             log.info("Analyse enabled");
-            log.fine("Analyse server-id=" + serverId);
+            dispatcher.log().fine("Server ID: " + serverId);
         } catch (IOException ex) {
-            log.severe("Analyse Velocity failed to init: " + ex.getMessage());
+            log.severe("Analyse didn't start: " + ex.getMessage());
         }
     }
 
@@ -193,7 +193,7 @@ public class AnalyseVelocityPlugin {
     /** Built on first use (the first check or a command), so enable doesn't load it. */
     public synchronized UpdateChecker getUpdateChecker() {
         if (updateChecker == null && dispatcher != null) {
-            updateChecker = new UpdateChecker(pluginVersion, "velocity", dispatcher.transport(), log);
+            updateChecker = new UpdateChecker(pluginVersion, "velocity", dispatcher.transport(), dispatcher.log());
         }
         return updateChecker;
     }
@@ -227,13 +227,7 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
                 }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null && uc.isUpdateAvailable() && uc.latestRelease() != null) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.currentVersion(), uc.latestRelease().version(), uc.latestRelease().htmlUrl())));
-                } else if (uc != null) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.upToDate(uc.currentVersion())));
-                } else {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Update checker disabled"));
-                }
+                if (uc != null) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + net.analyse.core.update.UpdateCommand.statusLine(uc)));
             } else if (sub.equals("update")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 var uc = plugin.getUpdateChecker();

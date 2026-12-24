@@ -35,7 +35,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     private Dispatcher dispatcher;
     private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.2";
+    private String pluginVersion = "0.3.3";
     private Logger log;
 
     @Override
@@ -80,7 +80,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         }
 
         log.info("Analyse enabled");
-        log.fine("Analyse server-id=" + serverId);
+        dispatcher.log().fine("Server ID: " + serverId);
     }
 
     @Override
@@ -92,7 +92,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         }
         // Final send capped at 3s so a slow or unreachable endpoint can never stall shutdown.
         if (dispatcher != null) dispatcher.shutdown(3000);
-        log.info("Analyse Folia disabled");
+        log.info("Analyse disabled");
         INSTANCE = null;
     }
 
@@ -159,7 +159,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     /** Built on first use (the first check or a command), so enable doesn't load it. */
     public synchronized UpdateChecker getUpdateChecker() {
         if (updateChecker == null && dispatcher != null) {
-            updateChecker = new UpdateChecker(pluginVersion, "folia", dispatcher.transport(), log);
+            updateChecker = new UpdateChecker(pluginVersion, "folia", dispatcher.transport(), dispatcher.log());
         }
         return updateChecker;
     }

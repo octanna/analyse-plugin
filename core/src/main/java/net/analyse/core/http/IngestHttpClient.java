@@ -53,6 +53,7 @@ public class IngestHttpClient {
     /** Rejection warnings are logged once per client, not once per batch. */
     private volatile boolean warnedRejected;
     private volatile boolean warnedInsecure;
+    private volatile boolean warnedBadKey;
 
     /** Short-lived read-API cache behind AnalyseAPI.getStat (player|stat → value + fetch time). */
     private final ConcurrentMap<String, CachedStat> statCache = new ConcurrentHashMap<>();
@@ -85,6 +86,19 @@ public class IngestHttpClient {
         return apiKey != null && !apiKey.isBlank();
     }
 
+    /**
+     * False (warned once) when the key holds a space or another character no
+     * key has. The JDK would refuse it with an error that quotes the key.
+     */
+    private boolean keyUsable() {
+        if (apiKey.chars().allMatch(c -> c > 0x20 && c < 0x7f)) return true;
+        if (!warnedBadKey) {
+            warnedBadKey = true;
+            log.warning("Analyse: the api-key contains a space or an invalid character, so nothing is sent. Copy it again from https://useanalyse.com/dashboard/settings");
+        }
+        return false;
+    }
+
     /** True when a key-bearing request to {@code url} is allowed; warns once when it is not. */
     private boolean secure(String url) {
         if (Endpoints.isSecure(url)) return true;
@@ -111,6 +125,7 @@ public class IngestHttpClient {
             log.warning("Analyse: api-key not set, so no data is sent. Get one at https://useanalyse.com/dashboard/settings");
             return Outcome.REJECTED;
         }
+        if (!keyUsable()) return Outcome.REJECTED;
         if (endpointUri == null) {
             secure(endpoint); // warns once
             return Outcome.REJECTED;
@@ -123,14 +138,14 @@ public class IngestHttpClient {
         try {
             resp = transport.client().send(req.build(), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
-            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest network error batch " + batchId + ": " + e);
+            log.fine("Couldn't send data: " + e);
             return Outcome.RETRY;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Outcome.RETRY;
         } catch (RuntimeException e) {
             // Closed transport during shutdown, or a malformed URL.
-            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest failed batch " + batchId + ": " + e);
+            log.fine("Couldn't send data: " + e);
             return Outcome.RETRY;
         }
         int code = resp.statusCode();
@@ -138,7 +153,7 @@ public class IngestHttpClient {
             warnedRejected = false;
             noteDroppedFromBody(resp.body());
             if (log.isLoggable(Level.FINE)) {
-                log.fine("Analyse: sent batch " + batchId + " (" + eventCount + " events, " + length + " bytes) -> " + code);
+                log.fine("Data sent (" + eventCount + " events).");
             }
             return Outcome.OK;
         }
@@ -146,7 +161,7 @@ public class IngestHttpClient {
             return Outcome.NO_GZIP;
         }
         if (code == 408 || code == 429 || code >= 500) {
-            if (log.isLoggable(Level.FINE)) log.fine("Analyse ingest " + code + " for batch " + batchId + ", will retry");
+            log.fine("The server answered " + code + ". Will try again.");
             return Outcome.RETRY;
         }
         if (!warnedRejected) {
@@ -154,8 +169,9 @@ public class IngestHttpClient {
             log.warning("Analyse: the server rejected the data (" + code + "). Check your api-key.");
         }
         if (log.isLoggable(Level.FINE)) {
-            String msg = resp.body() == null ? "" : resp.body();
-            log.fine("Analyse ingest rejected (" + code + ") batch " + batchId + ": " + (msg.length() > 2048 ? msg.substring(0, 2048) : msg));
+            // Remove the key before shortening, so no part of it is left at the cut.
+            String msg = resp.body() == null ? "" : resp.body().replace(apiKey, "[api-key]");
+            log.fine("The server rejected the data (" + code + "): " + (msg.length() > 2048 ? msg.substring(0, 2048) : msg));
         }
         return Outcome.REJECTED;
     }
@@ -204,14 +220,14 @@ public class IngestHttpClient {
 
     /** Blocking GET against the Server Read API; null on network failure. Call off the main thread. */
     private ReadResult readApiGet(String path) {
-        if (!hasKey() || endpoint.isEmpty()) return null;
+        if (!hasKey() || endpoint.isEmpty() || !keyUsable()) return null;
         String url = Endpoints.base(endpoint) + path;
         if (!secure(url)) return null;
         try {
             HttpResponse<String> resp = transport.client().send(request(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
             int code = resp.statusCode();
             if (code < 200 || code >= 300) {
-                if (log.isLoggable(Level.FINE)) log.fine("Analyse read API " + path + " -> " + code);
+                log.fine("Couldn't read stats: the server answered " + code + ".");
                 return new ReadResult(code, null);
             }
             String body = resp.body();
@@ -220,7 +236,7 @@ public class IngestHttpClient {
             Thread.currentThread().interrupt();
             return null;
         } catch (Exception e) {
-            if (log.isLoggable(Level.FINER)) log.finer("Analyse read API fetch failed for " + path + ": " + e.getMessage());
+            log.fine("Couldn't read stats: " + e);
             return null;
         }
     }
