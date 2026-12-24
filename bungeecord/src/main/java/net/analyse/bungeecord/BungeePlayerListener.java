@@ -44,6 +44,6 @@ public class BungeePlayerListener implements Listener {
     /** Queues a quit for this player; also called for everyone still online at shutdown. */
     public void recordQuit(ProxiedPlayer p) {
         var d = plugin.getDispatcher();
-        if (d != null) d.quit(p.getUniqueId().toString(), () -> plugin.toPlayer(p), "proxy_disconnect");
+        if (d != null) d.quitIfOnline(p.getUniqueId().toString(), () -> plugin.toPlayer(p), "proxy_disconnect");
     }
 }

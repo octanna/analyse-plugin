@@ -76,11 +76,11 @@ public class AnalyseCommand implements BasicCommand {
                     return;
                 }
                 String key = args[1];
-                var cfg = plugin.getAnalyseConfig();
-                cfg.setApiKey(key);
-                try { if (plugin.getConfig() != null) { plugin.getConfig().set("api-key", key); plugin.saveConfig(); } } catch (Exception ignored) {}
-                plugin.reloadAnalyseConfig();
+                boolean saved = plugin.saveConfigValue("api-key", key);
+                plugin.getAnalyseConfig().setApiKey(key);
+                plugin.applyConfig();
                 sender.sendMessage(MM.deserialize("  " + Chat.linked()));
+                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
                 plugin.flushSoon();
             }
             case "referrer" -> {
@@ -92,9 +92,10 @@ public class AnalyseCommand implements BasicCommand {
                     sender.sendMessage(MM.deserialize(Chat.usage("/analyse referrer <code>")));
                     return;
                 }
+                boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getAnalyseConfig().setDefaultReferrer(args[1]);
-                if (plugin.getConfig() != null) { plugin.getConfig().set("default-referrer", args[1]); try { plugin.saveConfig(); } catch (Exception ignored) {} }
                 sender.sendMessage(MM.deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
+                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
             }
             case "event" -> {
                 if (!sender.hasPermission("analyse.admin")) {

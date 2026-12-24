@@ -66,7 +66,7 @@ public class AnalyseVelocityPlugin {
             dispatcher.configure(config);
             dispatcher.start();
 
-            if (!config.isConfigured()) {
+            if (!config.hasApiKey()) {
                 log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
             }
 
@@ -106,12 +106,14 @@ public class AnalyseVelocityPlugin {
 
     @Subscribe
     public void onDisconnect(DisconnectEvent e) {
+        // A second login refused because this player is already online: leave the real session alone.
+        if (e.getLoginStatus() == DisconnectEvent.LoginStatus.CONFLICTING_LOGIN) return;
         recordQuit(e.getPlayer());
     }
 
     private void recordQuit(Player p) {
         if (dispatcher == null) return;
-        dispatcher.quit(p.getUniqueId().toString(), () -> toPlayer(p), "proxy_disconnect");
+        dispatcher.quitIfOnline(p.getUniqueId().toString(), () -> toPlayer(p), "proxy_disconnect");
     }
 
     @Subscribe
@@ -231,7 +233,7 @@ public class AnalyseVelocityPlugin {
             } else if (sub.equals("update")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 var uc = plugin.getUpdateChecker();
-                if (uc == null) {
+                if (uc == null || !plugin.getConfig().isUpdateCheckEnabled()) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Update checker disabled."));
                     return;
                 }

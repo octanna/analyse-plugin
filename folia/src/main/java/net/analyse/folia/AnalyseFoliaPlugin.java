@@ -3,6 +3,7 @@ package net.analyse.folia;
 import net.analyse.core.Dispatcher;
 import net.analyse.core.Sessions;
 import net.analyse.core.config.AnalyseConfigLoader;
+import net.analyse.core.config.ConfigFile;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.AnalyseConfig;
 import net.analyse.core.model.IngestEvent;
@@ -47,7 +48,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         serverId = ServerIds.resolve(getDataFolder().toPath(), "default");
         config = readConfig();
 
-        if (!config.isConfigured()) {
+        if (!config.hasApiKey()) {
             log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
         }
 
@@ -57,6 +58,8 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
 
         listener = new FoliaPlayerListener(this);
         getServer().getPluginManager().registerEvents(listener, this);
+        // Enabled while players are online (PlugMan, reload): track them from now.
+        for (var p : getServer().getOnlinePlayers()) sessions.joined(toPlayer(p), System.currentTimeMillis());
         // Paper requires JavaPlugin#registerCommand (no YAML). The command itself loads on first use.
         registerCommand("analyse", new BasicCommand() {
             private BasicCommand command;
@@ -114,6 +117,22 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     /** Re-reads config.yml and applies it. Queued events are kept. */
     public void reloadAnalyseConfig() {
         config = readConfig();
+        if (dispatcher != null) dispatcher.configure(config);
+    }
+
+    /** Saves one config.yml value. False (and logged) when the file could not be written. */
+    public boolean saveConfigValue(String key, String value) {
+        try {
+            ConfigFile.set(getDataFolder().toPath().resolve("config.yml"), key, value);
+            return true;
+        } catch (IOException e) {
+            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            return false;
+        }
+    }
+
+    /** Applies a value changed in memory, even when it could not be saved. */
+    public void applyConfig() {
         if (dispatcher != null) dispatcher.configure(config);
     }
 

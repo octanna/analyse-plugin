@@ -97,8 +97,16 @@ public class UpdateChecker {
 
     /** True if never checked or cache older than periodHours. */
     public boolean isStale(int periodHours) {
+        return isStale(periodHours, Instant.now());
+    }
+
+    /*
+     * A few minutes early counts: lastChecked is when the answer arrived, so
+     * the next scheduled run comes slightly less than one period later.
+     */
+    boolean isStale(int periodHours, Instant now) {
         if (lastChecked == null) return true;
-        return Duration.between(lastChecked, Instant.now()).toHours() >= periodHours;
+        return Duration.between(lastChecked, now).compareTo(Duration.ofHours(periodHours).minusMinutes(5)) >= 0;
     }
 
     /**
