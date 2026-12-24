@@ -1,4 +1,4 @@
-# Analyse for Paper, Spigot and Purpur
+# Analyse for Paper and Purpur
 # Get your key from https://useanalyse.com/dashboard/settings
 api-key: ""
 # Where data is sent. Leave this as is. No ports need opening.
@@ -7,7 +7,7 @@ endpoint: "https://useanalyse.com/api/v1/ingest"
 batch-interval-seconds: 10
 # Most events to send at once
 max-batch-size: 100
-# Log level: INFO | DEBUG
+# Set to DEBUG to see why data isn't sending, then run /analyse reload
 log-level: "INFO"
 # Send the player's IP so the dashboard can show their country.
 # Only the country code is stored; the IP is discarded.

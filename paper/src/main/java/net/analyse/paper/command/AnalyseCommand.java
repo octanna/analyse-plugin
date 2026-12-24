@@ -41,17 +41,7 @@ public class AnalyseCommand implements BasicCommand {
                     sender.sendMessage(MM.deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
                 }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null) {
-                    if (uc.isUpdateAvailable() && uc.latestRelease() != null) {
-                        var r = uc.latestRelease();
-                        sender.sendMessage(MM.deserialize("  " + Chat.updateAvailable(plugin.getPluginVersion(), r.version(), r.htmlUrl())));
-                    } else {
-                        sender.sendMessage(MM.deserialize("  " + Chat.upToDate(plugin.getPluginVersion())));
-                    }
-                    if (uc.isStale(cfg.getUpdateCheckPeriodHours())) {
-                        sender.sendMessage(MM.deserialize(Chat.GREY + "  Couldn't check for updates. Try " + Chat.WHITE + "/analyse update"));
-                    }
-                }
+                if (uc != null) sender.sendMessage(MM.deserialize("  " + net.analyse.core.update.UpdateCommand.statusLine(uc)));
             }
             case "update" -> {
                 if (!sender.hasPermission("analyse.admin")) {

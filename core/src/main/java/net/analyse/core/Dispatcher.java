@@ -10,6 +10,7 @@ import net.analyse.core.model.PlayerJoinEvent;
 import net.analyse.core.model.PlayerQuitEvent;
 import net.analyse.core.queue.EventQueue;
 import net.analyse.core.util.BedrockDetector;
+import net.analyse.core.util.DebugLog;
 import net.analyse.core.util.Referrers;
 
 import java.nio.charset.StandardCharsets;
@@ -72,7 +73,7 @@ public final class Dispatcher {
     static final int MAX_BATCHES_PER_TICK = 10;
     static final int GZIP_MIN_BYTES = 256;
 
-    private final Logger log;
+    private final DebugLog log;
     private final String pluginType;
     private final String pluginVersion;
     private final String serverId;
@@ -135,10 +136,10 @@ public final class Dispatcher {
         this.pluginVersion = pluginVersion;
         this.serverId = serverId;
         this.sessions = sessions;
-        this.log = log;
+        this.log = new DebugLog(log);
         this.transport = transport;
         this.clock = clock;
-        this.queue = new EventQueue(QUEUE_CAPACITY, log);
+        this.queue = new EventQueue(QUEUE_CAPACITY, this.log);
         this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "Analyse-Flush");
             t.setDaemon(true);
@@ -155,6 +156,7 @@ public final class Dispatcher {
      */
     public synchronized void configure(AnalyseConfig cfg) {
         boolean reload = config != null;
+        log.configure(cfg);
         if (http != null) previousHttp = http;
         this.config = cfg;
         this.http = null;
@@ -234,11 +236,16 @@ public final class Dispatcher {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            log.log(Level.FINE, "Analyse final flush failed", e);
+            log.log(Level.FINE, "The last send before shutdown failed.", e);
         }
         exec.shutdownNow();
         transport.close();
         if (finished && deflater != null) deflater.end();
+    }
+
+    /** The platform's logger with {@code log-level} applied and the API key removed. */
+    public Logger log() {
+        return log;
     }
 
     // ── Producers (any thread) ──────────────────────────────────────────
@@ -344,7 +351,7 @@ public final class Dispatcher {
             flushRound(false);
         } catch (Throwable t) {
             log.warning("Analyse: something went wrong while sending data. Will try again.");
-            log.log(Level.FINE, "Analyse: send error", t);
+            log.log(Level.FINE, "Sending failed.", t);
         }
     }
 

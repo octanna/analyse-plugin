@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /**
- * Paper/Spigot/Purpur adapter. Everything here is a thin shim over core:
+ * Paper/Purpur adapter. Everything here is a thin shim over core:
  * game-thread handlers only build a small event and queue it; sending,
  * serialising and every network call happen on the Dispatcher's own
  * thread, never on the main thread or the Bukkit async pool.
@@ -44,7 +44,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     private volatile ReadCache readCache;
     private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.2";
+    private String pluginVersion = "0.3.3";
 
     @Override
     public void onEnable() {
@@ -69,7 +69,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
                 new AnalyseExpansion(getReadCache(), pluginVersion).register();
                 log.info("Analyse: PlaceholderAPI placeholders are ready.");
             } catch (Throwable e) {
-                log.warning("Analyse: could not register the PlaceholderAPI expansion: " + e.getMessage());
+                log.warning("Analyse: couldn't set up the PlaceholderAPI placeholders: " + e.getMessage());
             }
         }
 
@@ -101,7 +101,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
 
         ready = this;
         log.info("Analyse enabled");
-        log.fine("Analyse server-id=" + serverId + ", endpoint=" + config.getEndpoint());
+        dispatcher.log().fine("Server ID: " + serverId);
     }
 
     @Override
@@ -196,7 +196,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     /** Built on first use (the first check or a command), so enable doesn't load it. */
     public synchronized UpdateChecker getUpdateChecker() {
         if (updateChecker == null && dispatcher != null) {
-            updateChecker = new UpdateChecker(pluginVersion, "paper", dispatcher.transport(), log);
+            updateChecker = new UpdateChecker(pluginVersion, "paper", dispatcher.transport(), dispatcher.log());
         }
         return updateChecker;
     }

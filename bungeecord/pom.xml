@@ -5,7 +5,7 @@
     <parent>
         <groupId>net.analyse</groupId>
         <artifactId>analyse-parent</artifactId>
-        <version>0.3.2</version>
+        <version>0.3.3</version>
     </parent>
     <artifactId>analyse-bungeecord</artifactId>
     <packaging>jar</packaging>

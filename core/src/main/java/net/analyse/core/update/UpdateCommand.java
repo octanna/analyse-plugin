@@ -14,10 +14,18 @@ import java.util.function.Consumer;
 public final class UpdateCommand {
     private UpdateCommand() {}
 
+    /** The version line of {@code /analyse status}: "up to date" only after a check that worked. */
+    public static String statusLine(UpdateChecker uc) {
+        UpdateChecker.ReleaseInfo r = uc.latestRelease();
+        if (r != null && uc.isUpdateAvailable()) return Chat.updateAvailable(uc.currentVersion(), r.version(), r.htmlUrl());
+        if (uc.checkFailed()) return Chat.checkFailed(uc.currentVersion());
+        return r == null ? Chat.version(uc.currentVersion()) : Chat.upToDate(uc.currentVersion());
+    }
+
     public static void run(UpdateChecker uc, Path target, Consumer<String> send) {
         boolean has = uc.checkForUpdates();
         UpdateChecker.ReleaseInfo r = uc.latestRelease();
-        if (r == null) {
+        if (r == null || (!has && uc.checkFailed())) {
             send.accept(Chat.RED + "✕ Couldn't check for updates.");
             return;
         }
