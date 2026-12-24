@@ -35,6 +35,7 @@ public final class Chat {
             BLUE_LIGHT + "/analyse status" + WHITE + "  " + GREY + "connection and version",
             BLUE_LIGHT + "/analyse update" + WHITE + "  " + GREY + "check for updates",
             BLUE_LIGHT + "/analyse link" + WHITE + "  " + GREY + "set API key",
+            BLUE_LIGHT + "/analyse referrer" + WHITE + "  " + GREY + "set default referrer",
             BLUE_LIGHT + "/analyse reload" + WHITE + "  " + GREY + "reload config",
             BLUE_LIGHT + "/analyse event" + WHITE + "  " + GREY + "send a custom event"
         );

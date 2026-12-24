@@ -46,6 +46,10 @@ public class AnalyseConfig {
      * never sent anywhere else.
      */
     public boolean isConfigured() {
-        return apiKey != null && !apiKey.isBlank() && Endpoints.isSecure(endpoint);
+        return hasApiKey() && Endpoints.isSecure(endpoint);
+    }
+
+    public boolean hasApiKey() {
+        return apiKey != null && !apiKey.isBlank();
     }
 }

@@ -3,6 +3,7 @@ package net.analyse.core.http;
 import net.analyse.core.json.Json;
 import net.analyse.core.model.ReadLeaderboard;
 import net.analyse.core.model.ReadPlayer;
+import net.analyse.core.util.Caches;
 
 import java.io.IOException;
 import java.net.URI;
@@ -59,6 +60,13 @@ public class IngestHttpClient {
     private final ConcurrentMap<String, CachedStat> statCache = new ConcurrentHashMap<>();
 
     private record CachedStat(double value, long fetchedAtMs) {}
+
+    static final int MAX_CACHED_STATS = 5_000;
+
+    private void cacheStat(String key, CachedStat stat) {
+        statCache.put(key, stat);
+        Caches.trim(statCache, MAX_CACHED_STATS, CachedStat::fetchedAtMs);
+    }
 
     public IngestHttpClient(Transport transport, String endpoint, String apiKey, Logger log) {
         this.transport = transport;
@@ -166,7 +174,9 @@ public class IngestHttpClient {
         }
         if (!warnedRejected) {
             warnedRejected = true;
-            log.warning("Analyse: the server rejected the data (" + code + "). Check your api-key.");
+            log.warning("Analyse: the server rejected the data (" + code + "). " + (code == 401 || code == 403
+                    ? "Check your api-key."
+                    : "Set log-level to DEBUG in config.yml to see why."));
         }
         if (log.isLoggable(Level.FINE)) {
             // Remove the key before shortening, so no part of it is left at the cut.
@@ -251,7 +261,7 @@ public class IngestHttpClient {
         ReadResult r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
         if (r == null) return false;
         if (r.status() == 404 || r.status() == 403) {
-            statCache.put(statKey(playerName, statName), new CachedStat(0, System.currentTimeMillis()));
+            cacheStat(statKey(playerName, statName), new CachedStat(0, System.currentTimeMillis()));
             return false;
         }
         if (r.json() == null) return false;
@@ -262,7 +272,7 @@ public class IngestHttpClient {
                 break;
             }
         }
-        statCache.put(statKey(playerName, statName), new CachedStat(value, System.currentTimeMillis()));
+        cacheStat(statKey(playerName, statName), new CachedStat(value, System.currentTimeMillis()));
         return true;
     }
 
@@ -293,7 +303,7 @@ public class IngestHttpClient {
             s.rank = (int) Json.num(entry, "rank", 0);
             if (s.name != null) {
                 player.statistics.add(s);
-                statCache.put(statKey(playerName, s.name), new CachedStat(s.value, now));
+                cacheStat(statKey(playerName, s.name), new CachedStat(s.value, now));
             }
         }
         return player;

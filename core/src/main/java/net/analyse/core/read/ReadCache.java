@@ -3,6 +3,7 @@ package net.analyse.core.read;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.model.ReadLeaderboard;
 import net.analyse.core.model.ReadPlayer;
+import net.analyse.core.util.Caches;
 
 import java.util.Locale;
 import java.util.Set;
@@ -27,6 +28,8 @@ public final class ReadCache {
     public static final long RETRY_BACKOFF_MS = 30_000;
     /** Leaderboards are always fetched whole (server cap) and sliced locally. */
     private static final int LEADERBOARD_FETCH_LIMIT = 100;
+    /** Most snapshots kept per kind; the least recently fetched go first. */
+    static final int MAX_ENTRIES = 1_000;
 
     private volatile IngestHttpClient http;
     private final Executor refresher;
@@ -67,6 +70,13 @@ public final class ReadCache {
         return inFlight.add(flightKey);
     }
 
+    private void backOff(String flightKey) {
+        long now = System.currentTimeMillis();
+        if (retryAfter.size() >= MAX_ENTRIES) retryAfter.values().removeIf(until -> until <= now);
+        if (retryAfter.size() >= MAX_ENTRIES) retryAfter.clear();
+        retryAfter.put(flightKey, now + RETRY_BACKOFF_MS);
+    }
+
     /** Last player snapshot, or null until the first fetch lands. Triggers a refresh when stale. */
     public ReadPlayer player(String playerName) {
         if (playerName == null || playerName.isBlank()) return null;
@@ -80,9 +90,10 @@ public final class ReadCache {
                         ReadPlayer fresh = http == null ? null : http.fetchPlayer(name);
                         if (fresh != null) {
                             players.put(k, new Entry<>(fresh, System.currentTimeMillis()));
+                            Caches.trim(players, MAX_ENTRIES, e -> e.fetchedAtMs);
                             retryAfter.remove("p:" + k);
                         } else {
-                            retryAfter.put("p:" + k, System.currentTimeMillis() + RETRY_BACKOFF_MS);
+                            backOff("p:" + k);
                         }
                     } finally {
                         inFlight.remove("p:" + k);
@@ -108,9 +119,10 @@ public final class ReadCache {
                         ReadLeaderboard fresh = http == null ? null : http.fetchLeaderboard(stat, LEADERBOARD_FETCH_LIMIT);
                         if (fresh != null) {
                             leaderboards.put(k, new Entry<>(fresh, System.currentTimeMillis()));
+                            Caches.trim(leaderboards, MAX_ENTRIES, e -> e.fetchedAtMs);
                             retryAfter.remove("l:" + k);
                         } else {
-                            retryAfter.put("l:" + k, System.currentTimeMillis() + RETRY_BACKOFF_MS);
+                            backOff("l:" + k);
                         }
                     } finally {
                         inFlight.remove("l:" + k);

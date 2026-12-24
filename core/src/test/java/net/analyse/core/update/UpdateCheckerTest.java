@@ -90,6 +90,9 @@ class UpdateCheckerTest {
         assertEquals(base + "/api/download/paper", r.downloadUrl());
         assertEquals(sha(JAR), r.sha256());
         assertFalse(uc.isStale(24));
+        // The next daily run lands a moment under 24 hours after the last answer.
+        assertTrue(uc.isStale(24, java.time.Instant.now().plus(java.time.Duration.ofHours(24).minusSeconds(10))));
+        assertFalse(uc.isStale(24, java.time.Instant.now().plus(java.time.Duration.ofHours(23))));
     }
 
     @Test

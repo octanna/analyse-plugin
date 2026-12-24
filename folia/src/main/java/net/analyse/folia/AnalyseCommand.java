@@ -64,18 +64,20 @@ public class AnalyseCommand implements BasicCommand {
             case "link" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
                 if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse link <api-key>"))); return; }
+                boolean saved = plugin.saveConfigValue("api-key", args[1]);
                 plugin.getAnalyseConfig().setApiKey(args[1]);
-                try { if (plugin.getConfig() != null) { plugin.getConfig().set("api-key", args[1]); plugin.saveConfig(); } } catch (Exception ignored) {}
-                plugin.reloadAnalyseConfig();
+                plugin.applyConfig();
                 sender.sendMessage(MM.deserialize("  " + Chat.linked()));
+                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
                 plugin.flushSoon();
             }
             case "referrer" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
                 if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse referrer <code>"))); return; }
+                boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getAnalyseConfig().setDefaultReferrer(args[1]);
-                if (plugin.getConfig() != null) { plugin.getConfig().set("default-referrer", args[1]); try { plugin.saveConfig(); } catch (Exception ignored) {} }
                 sender.sendMessage(MM.deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
+                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
             }
             case "event" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
@@ -97,7 +99,7 @@ public class AnalyseCommand implements BasicCommand {
                 plugin.flushSoon();
                 sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getName()));
             }
-            default -> sender.sendMessage(MM.deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|update|reload|event>"));
+            default -> sender.sendMessage(MM.deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>"));
         }
     }
 

@@ -1,5 +1,6 @@
 package net.analyse.core;
 
+import net.analyse.core.http.Endpoints;
 import net.analyse.core.http.IngestHttpClient;
 import net.analyse.core.http.IngestHttpClient.Outcome;
 import net.analyse.core.http.Transport;
@@ -79,6 +80,7 @@ public final class Dispatcher {
     private final String serverId;
     private final Sessions sessions;
     private final EventQueue queue;
+    private final EventCheck check;
     private final Transport transport;
     private final ScheduledExecutorService exec;
     private final AtomicBoolean soonPending = new AtomicBoolean();
@@ -140,6 +142,7 @@ public final class Dispatcher {
         this.transport = transport;
         this.clock = clock;
         this.queue = new EventQueue(QUEUE_CAPACITY, this.log);
+        this.check = new EventCheck(this.log);
         this.exec = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "Analyse-Flush");
             t.setDaemon(true);
@@ -157,6 +160,9 @@ public final class Dispatcher {
     public synchronized void configure(AnalyseConfig cfg) {
         boolean reload = config != null;
         log.configure(cfg);
+        if (cfg.hasApiKey() && !Endpoints.isSecure(cfg.getEndpoint())) {
+            log.warning("Analyse: the endpoint in config.yml must start with https://, so nothing is sent.");
+        }
         if (http != null) previousHttp = http;
         this.config = cfg;
         this.http = null;
@@ -250,9 +256,13 @@ public final class Dispatcher {
 
     // ── Producers (any thread) ──────────────────────────────────────────
 
-    /** Queues an event. Never blocks; drops (and counts) on overflow. */
+    /**
+     * Queues an event. Never blocks; drops (and counts) on overflow. Stats and
+     * custom events the server would refuse are fixed or skipped here, so one
+     * bad value can't get a whole batch rejected.
+     */
     public boolean offer(IngestEvent event) {
-        return queue.offer(event);
+        return check.accept(event) && queue.offer(event);
     }
 
     /**
@@ -268,6 +278,14 @@ public final class Dispatcher {
         if (!queue.offer(ev)) sessions.retire(ev);
         flushSoon();
         return true;
+    }
+
+    /**
+     * {@link #quit} for proxies: a disconnect of someone with no open session
+     * (refused or unfinished login) is not a visit.
+     */
+    public boolean quitIfOnline(String uuid, Supplier<IngestEvent.Player> fallback, String reason) {
+        return sessions.isOnline(uuid) && quit(uuid, fallback, reason);
     }
 
     public Sessions sessions() { return sessions; }

@@ -57,12 +57,14 @@ public class AnalyseBungeePlugin extends Plugin {
         dispatcher.configure(config);
         dispatcher.start();
 
-        if (!config.isConfigured()) {
+        if (!config.hasApiKey()) {
             log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
         }
 
         listener = new BungeePlayerListener(this);
         getProxy().getPluginManager().registerListener(this, listener);
+        // Enabled while players are online (PlugMan, reload): track them from now.
+        for (var p : getProxy().getPlayers()) sessions.joined(toPlayer(p), System.currentTimeMillis());
         getProxy().getPluginManager().registerCommand(this, new AnalyseCommand(this));
 
 
