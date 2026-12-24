@@ -7,7 +7,7 @@
 Player analytics for Minecraft servers. The plugin sends data to [useanalyse.com](https://www.useanalyse.com) over HTTPS, so you don't open any ports.
 
 [![Build](https://github.com/octanna/analyse-plugin/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/octanna/analyse-plugin/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![License](https://img.shields.io/badge/license-proprietary-lightgrey.svg)](./LICENSE)
 
 **[Download the latest plugin](https://www.useanalyse.com/docs/installation)**. The source here is version 0.2.0, which is older than the download.
 
