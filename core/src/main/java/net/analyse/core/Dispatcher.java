@@ -46,7 +46,11 @@ import java.util.zip.Deflater;
  *   (same batch id, so a request that landed but lost its response is
  *   deduplicated server-side) and retried on a later tick after 2 s, 4 s,
  *   ... up to 60 s. New events wait in the bounded queue (10,000; overflow
- *   is dropped and counted).</li>
+ *   is dropped and counted, stats and custom events before joins and
+ *   quits).</li>
+ *   <li><b>Joins and quits first.</b> They leave the queue before anything
+ *   else, so a backlog of stats never holds them up, least of all at
+ *   shutdown.</li>
  *   <li><b>Small requests.</b> Bodies over 256 bytes are gzipped. Idle
  *   servers check in every 25 s instead of every batch interval, which
  *   also keeps the connection warm (the JDK drops idle ones after 30 s, and
@@ -72,6 +76,10 @@ public final class Dispatcher {
     static final long REJECTED_PAUSE_MS = 60_000;
     /** A backlog drains at most this many full batches per tick. */
     static final int MAX_BATCHES_PER_TICK = 10;
+    /** Most events in a batch that holds only stats. Any other batch keeps to max-batch-size. */
+    static final int MAX_STAT_BATCH = 1_000;
+    /** The default max-batch-size. */
+    private static final int DEFAULT_BATCH = 100;
     static final int GZIP_MIN_BYTES = 256;
 
     private final DebugLog log;
@@ -392,19 +400,27 @@ public final class Dispatcher {
         // a request is in flight wait for their own send instead of each going
         // out as a tiny extra request.
         int backlog = queue.size();
-        for (int round = 0; round < MAX_BATCHES_PER_TICK; round++) {
+        boolean finalOnlineSent = false;
+        int sent = 0;
+        while (sent < MAX_BATCHES_PER_TICK) {
+            // Shutting down: leave the time that is left to the final flush, which sends quits first.
+            if (!isFinal && stopped) return;
             long now = clock.millis();
             if (!isFinal && now < nextAttemptAtMs) return;
             if (pending == null) {
                 boolean onlineDue = onlineStale || now - lastOnlineSentAtMs >= ONLINE_EVERY_MS
                         || queue.droppedCount() != droppedAtLastOnline;
-                // At shutdown the list is only right once the last quit is in.
-                if (isFinal) onlineDue = queue.size() <= cfg.getMaxBatchSize();
                 boolean heartbeatDue = !everSent || now - lastSentAtMs >= IDLE_HEARTBEAT_MS;
                 if (queue.size() == 0 && !heartbeatDue && !isFinal) return;
-                if (queue.size() == 0 && isFinal && round > 0) return;
+                if (queue.size() == 0 && isFinal && sent > 0) return;
                 long dropped = queue.droppedCount();
-                pending = build(queue.drain(cfg.getMaxBatchSize()), onlineDue);
+                List<IngestEvent> events = queue.drain(cfg.getMaxBatchSize(), statBatchSize(cfg));
+                // At shutdown the list is only right once the last quit is in. Once is enough.
+                if (isFinal) {
+                    onlineDue = !finalOnlineSent && !queue.hasSessions();
+                    finalOnlineSent |= onlineDue;
+                }
+                pending = build(events, onlineDue);
                 backlog -= pending.events();
                 if (onlineDue) droppedAtLastOnline = dropped;
             }
@@ -430,6 +446,8 @@ public final class Dispatcher {
                         log.info("Analyse: connection restored.");
                     }
                     if (queue.size() == 0 || (!isFinal && backlog <= 0)) return;
+                    // At shutdown only the time limit stops joins and quits.
+                    if (!isFinal || !queue.hasSessions()) sent++;
                 }
                 case RETRY -> {
                     failures++;
@@ -450,6 +468,16 @@ public final class Dispatcher {
                 }
             }
         }
+    }
+
+    /**
+     * A stats backlog goes out in bigger batches, or a busy server queues stats
+     * faster than it can send them. An owner who lowered max-batch-size below
+     * the default keeps that limit for stats too.
+     */
+    private static int statBatchSize(AnalyseConfig cfg) {
+        int max = cfg.getMaxBatchSize();
+        return max < DEFAULT_BATCH ? max : MAX_STAT_BATCH;
     }
 
     /** 2 s, 4 s, 8 s ... capped at 60 s, with up to 20% jitter so a fleet doesn't retry in lockstep. */
