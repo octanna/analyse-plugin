@@ -56,7 +56,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
         this.config = readConfig();
 
         if (!config.hasApiKey()) {
-            log.warning("Analyse: api-key not set, so no data is sent. Get a key at https://useanalyse.com/dashboard/settings and put it in config.yml.");
+            log.warning("No API key, so nothing is sent. Get one at https://useanalyse.com/dashboard/settings and run /analyse link <api-key>");
         }
 
         // The HTTP client and TLS stack are built lazily on the flush thread,
@@ -68,9 +68,9 @@ public class AnalysePaperPlugin extends JavaPlugin {
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
             try {
                 new AnalyseExpansion(getReadCache(), pluginVersion).register();
-                log.info("Analyse: PlaceholderAPI placeholders are ready.");
+                log.info("PlaceholderAPI placeholders are ready.");
             } catch (Throwable e) {
-                log.warning("Analyse: couldn't set up the PlaceholderAPI placeholders: " + e.getMessage());
+                log.warning("Couldn't set up the PlaceholderAPI placeholders: " + e.getMessage());
             }
         }
 
@@ -103,7 +103,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
         }
 
         ready = this;
-        log.info("Analyse enabled");
+        log.info("Enabled");
         dispatcher.log().fine("Server ID: " + serverId);
     }
 
@@ -118,7 +118,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
         if (dispatcher != null) {
             // Final send off the main thread, capped at 3s so a slow endpoint can't stall shutdown.
             dispatcher.shutdown(3000);
-            log.info("Analyse disabled");
+            log.info("Disabled");
         }
         INSTANCE = null;
     }
@@ -145,7 +145,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
             ConfigFile.set(getDataFolder().toPath().resolve("config.yml"), key, value);
             return true;
         } catch (IOException e) {
-            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            log.warning("Could not save " + key + " to config.yml: " + e);
             return false;
         }
     }

@@ -136,9 +136,7 @@ class UpdateCheckerTest {
     @Test
     void statusSaysUpToDateOnlyAfterACheckThatWorked() throws Exception {
         UpdateChecker uc = checker("0.3.1");
-        String before = UpdateCommand.statusLine(uc);
-        assertTrue(before.contains("0.3.1"));
-        assertFalse(before.contains("Up to date") || before.contains("Couldn't"));
+        assertEquals("", UpdateCommand.statusLine(uc), "nothing to claim yet");
 
         manifest = manifestFor("0.3.1", sha(JAR));
         uc.checkForUpdates();

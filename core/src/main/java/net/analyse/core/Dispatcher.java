@@ -161,7 +161,7 @@ public final class Dispatcher {
         boolean reload = config != null;
         log.configure(cfg);
         if (cfg.hasApiKey() && !Endpoints.isSecure(cfg.getEndpoint())) {
-            log.warning("Analyse: the endpoint in config.yml must start with https://, so nothing is sent.");
+            log.warning("The endpoint in config.yml must start with https://, so nothing is sent.");
         }
         if (http != null) previousHttp = http;
         this.config = cfg;
@@ -238,7 +238,7 @@ public final class Dispatcher {
             last.get(maxWaitMs, TimeUnit.MILLISECONDS);
             finished = true;
         } catch (TimeoutException e) {
-            log.warning("Analyse: final send timed out. " + (queue.size() + (pending == null ? 0 : pending.events())) + " events not sent.");
+            log.warning("Final send timed out. " + (queue.size() + (pending == null ? 0 : pending.events())) + " events not sent.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
@@ -368,7 +368,7 @@ public final class Dispatcher {
         try {
             flushRound(false);
         } catch (Throwable t) {
-            log.warning("Analyse: something went wrong while sending data. Will try again.");
+            log.warning("Something went wrong while sending data. Will try again.");
             log.log(Level.FINE, "Sending failed.", t);
         }
     }
@@ -411,7 +411,7 @@ public final class Dispatcher {
             Outcome outcome = attempt(client, pending);
             if (outcome == Outcome.NO_GZIP) {
                 gzipEnabled = false;
-                log.info("Analyse: the server does not accept compressed data, sending uncompressed.");
+                log.info("The API does not accept compressed data, sending uncompressed.");
                 outcome = attempt(client, pending);
             }
             switch (outcome) {
@@ -427,7 +427,7 @@ public final class Dispatcher {
                     nextAttemptAtMs = Long.MIN_VALUE;
                     if (outageLogged) {
                         outageLogged = false;
-                        log.info("Analyse: connection restored.");
+                        log.info("Connection restored.");
                     }
                     if (queue.size() == 0 || (!isFinal && backlog <= 0)) return;
                 }
@@ -437,7 +437,7 @@ public final class Dispatcher {
                     nextAttemptAtMs = now + backoff(failures);
                     if (!outageLogged) {
                         outageLogged = true;
-                        log.warning("Analyse: couldn't reach " + host(client.endpoint()) + ". Will keep trying.");
+                        log.warning("Couldn't reach " + host(client.endpoint()) + ". Will keep trying.");
                     }
                     return;
                 }

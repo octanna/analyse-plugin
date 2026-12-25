@@ -57,8 +57,14 @@ class SourceContractTest {
                 "folia/src/main/java/net/analyse/folia/AnalyseCommand.java",
                 "bungeecord/src/main/java/net/analyse/bungeecord/AnalyseCommand.java",
                 "velocity/src/main/java/net/analyse/velocity/AnalyseVelocityPlugin.java")) {
-            assertTrue(read(path).contains("customEventsRequirePro("), path);
+            assertTrue(read(path).contains("Chat.statusLines("), path);
         }
+    }
+
+    // Ticks, crosses and warning signs aren't in Minecraft's font.
+    @Test
+    void messagesUseOnlyCharactersMinecraftCanDraw() throws IOException {
+        assertNoneMatch("\"[^\"\\n]*[\\u2190-\\u2BFF][^\"\\n]*\"");
     }
 
     @Test
@@ -77,7 +83,7 @@ class SourceContractTest {
         assertTrue(http.contains("copyDroppedFrom("), "notice survives link and reload");
         assertTrue(http.contains("/api/v1/server/player/"), "getStat reads the Server Read API");
         String chat = read("core/src/main/java/net/analyse/core/ui/Chat.java");
-        assertTrue(chat.contains("customEventsRequirePro(int dropped)"));
+        assertTrue(chat.contains("lines.add(customEventsRequirePro(customDropped))"));
         assertTrue(chat.contains("Custom events require Pro"));
         assertFalse(read("paper/src/main/java/net/analyse/paper/AnalyseAPI.java").toLowerCase().contains("stub"));
     }

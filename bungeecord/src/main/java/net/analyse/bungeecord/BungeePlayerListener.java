@@ -27,7 +27,7 @@ public class BungeePlayerListener implements Listener {
         var uc = plugin.updateCheckerIfLoaded();
         if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
             var r = uc.latestRelease();
-            AnalyseBungeePlugin.send(p, Chat.updateAvailable(plugin.getPluginVersion(), r.version(), r.htmlUrl()));
+            AnalyseBungeePlugin.send(p, Chat.updateAvailable(r.version()));
         }
         // BungeeCord doesn't know hasPlayedBefore; the backend can enrich.
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getPendingConnection().getVirtualHost()), cfg.getDefaultReferrer(), false);

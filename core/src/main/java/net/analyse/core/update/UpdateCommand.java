@@ -14,36 +14,34 @@ import java.util.function.Consumer;
 public final class UpdateCommand {
     private UpdateCommand() {}
 
-    /** The version line of {@code /analyse status}: "up to date" only after a check that worked. */
+    /** The version row of {@code /analyse status}: "Up to date" only after a check that worked, "" before one. */
     public static String statusLine(UpdateChecker uc) {
         UpdateChecker.ReleaseInfo r = uc.latestRelease();
-        if (r != null && uc.isUpdateAvailable()) return Chat.updateAvailable(uc.currentVersion(), r.version(), r.htmlUrl());
-        if (uc.checkFailed()) return Chat.checkFailed(uc.currentVersion());
-        return r == null ? Chat.version(uc.currentVersion()) : Chat.upToDate(uc.currentVersion());
+        if (r != null && uc.isUpdateAvailable()) return Chat.versionBehind(r.version());
+        if (uc.checkFailed()) return Chat.versionUnknown();
+        return r == null ? "" : Chat.versionCurrent();
     }
 
     public static void run(UpdateChecker uc, Path target, Consumer<String> send) {
         boolean has = uc.checkForUpdates();
         UpdateChecker.ReleaseInfo r = uc.latestRelease();
         if (r == null || (!has && uc.checkFailed())) {
-            send.accept(Chat.RED + "✕ Couldn't check for updates.");
+            send.accept(Chat.checkFailed());
             return;
         }
         if (!has) {
-            send.accept("  " + Chat.upToDate(uc.currentVersion()));
+            send.accept(Chat.upToDate(uc.currentVersion()));
             return;
         }
-        send.accept("  " + Chat.updateAvailable(uc.currentVersion(), r.version(), r.htmlUrl()));
         if (target == null) {
-            send.accept("  " + Chat.updateFailed("Couldn't find the plugin jar. Download it from the link above."));
+            send.accept(Chat.updateFailed("Couldn't find the plugin file. Download it from useanalyse.com/docs/installation"));
             return;
         }
-        send.accept("  " + Chat.downloading(r.version()));
+        send.accept(Chat.downloading(r.version()));
         try {
-            String v = uc.install(target);
-            send.accept("  " + Chat.downloaded(v));
+            send.accept(Chat.downloaded(uc.install(target)));
         } catch (UpdateChecker.UpdateException e) {
-            send.accept("  " + Chat.updateFailed(e.getMessage()));
+            send.accept(Chat.updateFailed(e.getMessage()));
         }
     }
 }

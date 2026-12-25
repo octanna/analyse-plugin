@@ -30,7 +30,7 @@ public class EventQueue {
         if (queue.offer(e)) return true;
         long n = dropped.incrementAndGet();
         if (n % 100 == 1 && log != null) {
-            log.warning("Analyse: too many events waiting to send. " + n + " events dropped.");
+            log.warning("Too many events waiting to send. " + n + " events dropped.");
         }
         return false;
     }
