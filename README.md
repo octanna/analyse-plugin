@@ -102,7 +102,8 @@ All four platforms send through core's `Dispatcher`:
 - An idle server checks in every 25 s. The full `online[]` list goes out with the first batch, then every 5 minutes, and right after an outage, a rejected batch or dropped events.
 - Bodies over 256 bytes are gzipped.
 - Network errors, 5xx, 408 and 429 are retried with the same batch id after 2 s, 4 s and so on, up to 60 s. The server ignores a batch id it already has. Any other 4xx drops the batch and pauses sending for 60 s.
-- The queue holds 10,000 events in memory. More than that are dropped and counted.
+- Joins and quits are sent before anything else that is waiting, also when the server stops.
+- The queue holds 10,000 events in memory. More than that are dropped and counted: stats and custom events first, joins and quits only when nothing else is left.
 - Each session is closed exactly once. After a crash with no quit events, the server closes sessions missing from the next `online[]`, or after 3 minutes of silence.
 
 `server-id.txt` is a local id written on first start. The dashboard identifies the server by its API key, so nobody needs to copy it.
