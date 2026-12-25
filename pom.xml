@@ -5,7 +5,7 @@
 
     <groupId>net.analyse</groupId>
     <artifactId>analyse-parent</artifactId>
-    <version>0.3.3</version>
+    <version>0.3.4</version>
     <packaging>pom</packaging>
     <name>Analyse Parent</name>
 
@@ -14,7 +14,7 @@
         <!-- Reproducible builds: fixed entry timestamps and pinned packaging plugins, so
              the same commit gives byte-identical jars on any machine and the committed
              downloads/SHA256SUMS.txt matches what the deploy builds. Bump only with a reason. -->
-        <project.build.outputTimestamp>2026-12-22T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-25T00:00:00Z</project.build.outputTimestamp>
         <java.version>21</java.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
