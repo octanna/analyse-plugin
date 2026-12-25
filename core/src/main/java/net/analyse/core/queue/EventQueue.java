@@ -65,12 +65,18 @@ public class EventQueue {
         }
     }
 
-    /** Takes up to {@code max} queued events without waiting. */
-    public List<IngestEvent> drain(int max) {
-        List<IngestEvent> out = new ArrayList<>(Math.min(max, Math.max(1, size())));
+    /**
+     * Takes up to {@code max} queued events without waiting, or up to
+     * {@code maxStats} when only stats are waiting.
+     */
+    public List<IngestEvent> drain(int max, int maxStats) {
+        int limit = sessions.isEmpty() && custom.isEmpty() ? maxStats : max;
+        List<IngestEvent> out = new ArrayList<>(Math.min(limit, Math.max(1, size())));
         take(sessions, max, out);
         take(custom, max, out);
-        take(stats, max, out);
+        // Something else slipped in since the check above: back to the normal size.
+        if (!out.isEmpty()) limit = max;
+        take(stats, limit, out);
         size.addAndGet(-out.size());
         return out;
     }

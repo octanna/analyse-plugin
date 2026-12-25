@@ -27,7 +27,7 @@ class EventQueueTest {
         EventQueue q = new EventQueue(10, null);
         IngestEvent s = stat(1), c = custom(), join = join(), quit = quit(), rejoin = join();
         for (IngestEvent e : List.of(s, join, c, quit, rejoin)) q.offer(e);
-        assertEquals(List.of(join, quit, rejoin, c, s), q.drain(100));
+        assertEquals(List.of(join, quit, rejoin, c, s), q.drain(100, 100));
         assertEquals(0, q.size());
     }
 
@@ -43,13 +43,32 @@ class EventQueueTest {
         assertTrue(q.offer(second));
         assertEquals(4, q.size());
         assertEquals(4, q.droppedCount(), "a replaced event counts as dropped");
-        assertEquals(List.of(first, second, c, last), q.drain(100), "the oldest stats went");
+        assertEquals(List.of(first, second, c, last), q.drain(100, 100), "the oldest stats went");
 
         for (int i = 0; i < 4; i++) q.offer(i == 0 ? custom() : join());
         assertTrue(q.offer(quit()), "no stats left: the custom event goes");
         assertFalse(q.offer(quit()), "only joins and quits left: dropped as before");
         assertEquals(4, q.size());
         assertEquals(6, q.droppedCount());
+    }
+
+    @Test
+    void onlyABatchOfNothingButStatsIsBigger() {
+        EventQueue q = new EventQueue(1_000, null);
+        for (int i = 0; i < 300; i++) q.offer(stat(i));
+        q.offer(custom());
+        q.offer(join());
+        assertTrue(q.hasSessions());
+        assertEquals(10, q.drain(10, 200).size());
+        assertFalse(q.hasSessions());
+        q.offer(custom());
+        assertEquals(10, q.drain(10, 200).size());
+        List<IngestEvent> stats = q.drain(10, 200);
+        assertEquals(200, stats.size());
+        assertEquals(17.0, ((StatEvent) stats.get(0)).value, "still in the order they were offered");
+        assertEquals(83, q.size());
+        assertEquals(83, q.clear());
+        assertEquals(0, q.size());
     }
 
     /** Several region threads and the flush thread at once: nothing lost, counted twice or over the limit. */
@@ -62,7 +81,7 @@ class EventQueueTest {
         List<IngestEvent> out = new ArrayList<>();
         Thread flusher = new Thread(() -> {
             while (!done.get()) {
-                out.addAll(q.drain(7));
+                out.addAll(q.drain(7, 50));
                 Thread.onSpinWait();
             }
         });
@@ -83,7 +102,7 @@ class EventQueueTest {
         flusher.join();
         assertTrue(q.size() <= capacity);
         int waiting = q.size();
-        List<IngestEvent> rest = q.drain(capacity * 2);
+        List<IngestEvent> rest = q.drain(capacity * 2, capacity * 2);
         assertEquals(waiting, rest.size(), "the size matches what is really queued");
         assertEquals(0, q.size());
         out.addAll(rest);

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer;
 import net.analyse.core.http.Transport;
 import net.analyse.core.json.Json;
 import net.analyse.core.model.AnalyseConfig;
+import net.analyse.core.model.CustomEvent;
 import net.analyse.core.model.IngestEvent;
 import net.analyse.core.model.PlayerJoinEvent;
 import net.analyse.core.model.StatEvent;
@@ -314,11 +315,32 @@ class DispatcherTest {
         AnalyseConfig cfg = config("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1/ingest");
         cfg.setMaxBatchSize(100);
         d.configure(cfg);
-        for (int i = 0; i < 350; i++) d.offer(stat(i));
+        for (int i = 0; i < 350; i++) d.offer(new CustomEvent(new IngestEvent.Player("u" + i, "p" + i), "buy", 1.0, null));
         d.tick();
         assertEquals(4, requests.size());
         assertEquals(100, Json.list(requests.get(0).json(), "events").size());
         assertEquals(50, Json.list(requests.get(3).json(), "events").size());
+    }
+
+    @Test
+    void aStatsBacklogDrainsInBiggerBatchesUnlessTheOwnerLoweredTheLimit() {
+        for (int i = 0; i < 2_500; i++) d.offer(stat(i));
+        d.tick();
+        assertEquals(List.of(1_000, 1_000, 500), sizes());
+
+        requests.clear();
+        for (int i = 0; i < 300; i++) d.offer(stat(i));
+        join("a");
+        d.tick();
+        assertEquals(List.of(100, 201), sizes(), "a batch with a join keeps the normal size");
+
+        requests.clear();
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setMaxBatchSize(50);
+        d.configure(cfg);
+        for (int i = 0; i < 120; i++) d.offer(stat(i));
+        assertDoesNotThrow(() -> d.submitTick().get());
+        assertEquals(List.of(50, 50, 20), sizes());
     }
 
     @Test
@@ -350,6 +372,25 @@ class DispatcherTest {
         assertQuitsAndJoinsAlternate();
     }
 
+    /** The held batch keeps its id and events, whatever is queued or reloaded behind it. */
+    @Test
+    void aHeldStatsBatchIsSentAgainUnchanged() {
+        mode = "503";
+        for (int i = 0; i < 700; i++) d.offer(stat(i));
+        d.tick();
+        join("late");
+        for (int i = 0; i < 700; i++) d.offer(stat(i));
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setApiKey("anl_new");
+        d.configure(cfg);
+        mode = "202";
+        assertDoesNotThrow(() -> d.submitTick().get());
+        assertEquals(700, sizes().get(0));
+        assertEquals(requests.get(0).json(), requests.get(1).json());
+        assertEquals(1, count("player_join"));
+        assertEquals(700 + 700 + 700, count("stat"), "the held batch twice, the rest once");
+    }
+
     @Test
     void shutdownSendsJoinsAndQuitsBeforeAFullQueueOfStats() {
         for (int i = 0; i < 1_500; i++) sessions.joined(new IngestEvent.Player("p" + i, "p" + i), 0);
@@ -370,6 +411,7 @@ class DispatcherTest {
         }
         assertEquals(List.of(15), lists, "once, with the last quit");
         assertEquals(List.of(), Json.list(requests.get(15).json(), "online"));
+        assertTrue(count("stat") > 8_000);
     }
 
     /** Stopping in the middle of a stats backlog: only the request already on its way goes ahead of the quits. */
@@ -406,6 +448,10 @@ class DispatcherTest {
 
     private boolean quit(String uuid) {
         return d.quit(uuid, () -> null, "quit");
+    }
+
+    private List<Integer> sizes() {
+        return requests.stream().map(r -> Json.list(r.json(), "events").size()).toList();
     }
 
     private long count(String type) {

@@ -76,6 +76,10 @@ public final class Dispatcher {
     static final long REJECTED_PAUSE_MS = 60_000;
     /** A backlog drains at most this many full batches per tick. */
     static final int MAX_BATCHES_PER_TICK = 10;
+    /** Most events in a batch that holds only stats. Any other batch keeps to max-batch-size. */
+    static final int MAX_STAT_BATCH = 1_000;
+    /** The default max-batch-size. */
+    private static final int DEFAULT_BATCH = 100;
     static final int GZIP_MIN_BYTES = 256;
 
     private final DebugLog log;
@@ -410,7 +414,7 @@ public final class Dispatcher {
                 if (queue.size() == 0 && !heartbeatDue && !isFinal) return;
                 if (queue.size() == 0 && isFinal && sent > 0) return;
                 long dropped = queue.droppedCount();
-                List<IngestEvent> events = queue.drain(cfg.getMaxBatchSize());
+                List<IngestEvent> events = queue.drain(cfg.getMaxBatchSize(), statBatchSize(cfg));
                 // At shutdown the list is only right once the last quit is in. Once is enough.
                 if (isFinal) {
                     onlineDue = !finalOnlineSent && !queue.hasSessions();
@@ -464,6 +468,16 @@ public final class Dispatcher {
                 }
             }
         }
+    }
+
+    /**
+     * A stats backlog goes out in bigger batches, or a busy server queues stats
+     * faster than it can send them. An owner who lowered max-batch-size below
+     * the default keeps that limit for stats too.
+     */
+    private static int statBatchSize(AnalyseConfig cfg) {
+        int max = cfg.getMaxBatchSize();
+        return max < DEFAULT_BATCH ? max : MAX_STAT_BATCH;
     }
 
     /** 2 s, 4 s, 8 s ... capped at 60 s, with up to 20% jitter so a fleet doesn't retry in lockstep. */
