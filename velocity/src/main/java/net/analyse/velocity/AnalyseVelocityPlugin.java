@@ -30,7 +30,7 @@ import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.3.3",
+@Plugin(id = "analyse", name = "Analyse", version = "0.3.4",
         description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
@@ -43,7 +43,7 @@ public class AnalyseVelocityPlugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.3.3";
+    private String pluginVersion = "0.3.4";
     private volatile UpdateChecker updateChecker;
 
     @Inject
