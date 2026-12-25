@@ -57,8 +57,14 @@ class SourceContractTest {
                 "folia/src/main/java/net/analyse/folia/AnalyseCommand.java",
                 "bungeecord/src/main/java/net/analyse/bungeecord/AnalyseCommand.java",
                 "velocity/src/main/java/net/analyse/velocity/AnalyseVelocityPlugin.java")) {
-            assertTrue(read(path).contains("customEventsRequirePro("), path);
+            assertTrue(read(path).contains("Chat.statusLines("), path);
         }
+    }
+
+    // Ticks, crosses and warning signs aren't in Minecraft's font.
+    @Test
+    void messagesUseOnlyCharactersMinecraftCanDraw() throws IOException {
+        assertNoneMatch("\"[^\"\\n]*[\\u2190-\\u2BFF][^\"\\n]*\"");
     }
 
     @Test
@@ -68,4 +74,36 @@ class SourceContractTest {
         assertTrue(api.contains("fetchStat("));
         assertTrue(api.contains("worker().execute"));
     }
+
+    @Test
+    void droppedCustomEventsAreReadFromTheResponseAndExplained() throws IOException {
+        String http = read("core/src/main/java/net/analyse/core/http/IngestHttpClient.java");
+        assertTrue(http.contains("\"dropped_custom_events\""), "response field parsed");
+        assertTrue(http.contains("getDroppedCustomEvents()"), "count exposed to commands");
+        assertTrue(http.contains("copyDroppedFrom("), "notice survives link and reload");
+        assertTrue(http.contains("/api/v1/server/player/"), "getStat reads the Server Read API");
+        String chat = read("core/src/main/java/net/analyse/core/ui/Chat.java");
+        assertTrue(chat.contains("lines.add(customEventsRequirePro(customDropped))"));
+        assertTrue(chat.contains("Custom events require Pro"));
+        assertFalse(read("paper/src/main/java/net/analyse/paper/AnalyseAPI.java").toLowerCase().contains("stub"));
+    }
+
+
+    // The server ends a session once check-ins stop for 3 minutes.
+    @Test
+    void checkInsAndTheOnlineListKeepSessionsOpen() throws IOException {
+        String batch = read("core/src/main/java/net/analyse/core/model/BatchEnvelope.java");
+        assertTrue(batch.contains("List<String> online"));
+        String dispatcher = read("core/src/main/java/net/analyse/core/Dispatcher.java");
+        assertTrue(Pattern.compile("IDLE_HEARTBEAT_MS\\s*=\\s*25_000").matcher(dispatcher).find(), "idle check-in");
+        assertTrue(Pattern.compile("ONLINE_EVERY_MS\\s*=\\s*300_000").matcher(dispatcher).find(), "online list");
+        assertTrue(Pattern.compile("env\\.online\\s*=").matcher(dispatcher).find(), "online list is sent");
+        for (String path : List.of(
+                "paper/src/main/java/net/analyse/paper/AnalysePaperPlugin.java",
+                "folia/src/main/java/net/analyse/folia/AnalyseFoliaPlugin.java",
+                "velocity/src/main/java/net/analyse/velocity/AnalyseVelocityPlugin.java")) {
+            assertTrue(Pattern.compile("new Dispatcher\\(.*sessions, log\\)").matcher(read(path)).find(), path);
+        }
+    }
+
 }

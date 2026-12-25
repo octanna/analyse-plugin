@@ -67,7 +67,7 @@ public class AnalyseVelocityPlugin {
             dispatcher.start();
 
             if (!config.hasApiKey()) {
-                log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
+                log.warning("No API key, so nothing is sent. Get one at https://useanalyse.com/dashboard/settings and run /analyse link <api-key>");
             }
 
 
@@ -79,10 +79,10 @@ public class AnalyseVelocityPlugin {
             }
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
-            log.info("Analyse enabled");
+            log.info("Enabled");
             dispatcher.log().fine("Server ID: " + serverId);
         } catch (IOException ex) {
-            log.severe("Analyse didn't start: " + ex.getMessage());
+            log.severe("Didn't start: " + ex.getMessage());
         }
     }
 
@@ -95,7 +95,7 @@ public class AnalyseVelocityPlugin {
         sessions.joined(pl, now);
         var uc = updateChecker;
         if (uc != null && uc.isUpdateAvailable() && config.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
-            p.sendMessage(net.kyori.adventure.text.Component.text("Analyse: update available " + uc.latestRelease().version() + " (" + uc.latestRelease().htmlUrl() + ")"));
+            p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.latestRelease().version())));
         }
         // Velocity doesn't know hasPlayedBefore; the backend can enrich.
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost().orElse(null)), config.getDefaultReferrer(), false);
@@ -147,7 +147,7 @@ public class AnalyseVelocityPlugin {
         try {
             ConfigFile.writeDefault(configFile(), getClass().getResourceAsStream("/config.yml"));
         } catch (IOException e) {
-            log.warning("Analyse: could not write the default config.yml: " + e.getMessage());
+            log.warning("Could not write the default config.yml: " + e.getMessage());
         }
     }
 
@@ -157,7 +157,7 @@ public class AnalyseVelocityPlugin {
             ConfigFile.set(configFile(), key, value);
             return true;
         } catch (IOException e) {
-            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            log.warning("Could not save " + key + " to config.yml: " + e);
             return false;
         }
     }
@@ -220,26 +220,26 @@ public class AnalyseVelocityPlugin {
                 var q = plugin.getQueue();
                 var cfg = plugin.getConfig();
                 if (q == null) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Analyse didn't start. Check the console for errors."));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.notStarted()));
                     return;
                 }
-                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
                 var http = plugin.dispatcher.http();
-                if (http != null && http.getDroppedCustomEvents() > 0) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
-                }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + net.analyse.core.update.UpdateCommand.statusLine(uc)));
+                for (String line : Chat.statusLines(plugin.pluginVersion, cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                        http == null ? 0 : http.getDroppedCustomEvents(),
+                        uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(line));
+                }
             } else if (sub.equals("update")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 var uc = plugin.getUpdateChecker();
                 if (uc == null || !plugin.getConfig().isUpdateCheckEnabled()) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Update checker disabled."));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updatesOff()));
                     return;
                 }
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.checking()));
                 try { plugin.dispatcher.worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
-                        uc, UpdateChecker.ownJar(AnalyseVelocityPlugin.class), msg -> src.sendMessage(MiniMessage.miniMessage().deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Busy, try again in a moment.")); }
+                        uc, UpdateChecker.ownJar(AnalyseVelocityPlugin.class), msg -> src.sendMessage(MiniMessage.miniMessage().deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.busy())); }
                 return;
             } else if (sub.equals("link")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
@@ -247,19 +247,19 @@ public class AnalyseVelocityPlugin {
                 boolean saved = plugin.saveConfigValue("api-key", args[1]);
                 plugin.getConfig().setApiKey(args[1]);
                 plugin.dispatcher.configure(plugin.getConfig());
-                src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.linked()));
-                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.notSaved()));
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.linked()));
+                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.notSaved()));
                 plugin.flushSoon();
             } else if (sub.equals("referrer")) {
                 if (!invocation.source().hasPermission("analyse.admin")) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.denied())); return; }
                 if (args.length < 2) { src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse referrer <code>"))); return; }
                 boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getConfig().setDefaultReferrer(args[1]);
-                src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
-                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize("  " + Chat.notSaved()));
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.referrerSet(args[1])));
+                if (!saved) src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.notSaved()));
             } else if (sub.equals("event")) {
                 if (args.length < 2) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] [player]")));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventUsage()));
                     return;
                 }
                 String eventName = args[1];
@@ -277,42 +277,43 @@ public class AnalyseVelocityPlugin {
                 }
                 if (idx < args.length) {
                     if (playerName != null) {
-                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] [player]")));
+                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventUsage()));
                         return;
                     }
                     playerName = args[idx];
                     idx++;
                 }
                 if (idx < args.length) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] [player]")));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventUsage()));
                     return;
                 }
                 Player target = null;
                 if (playerName != null) {
                     var found = plugin.proxy.getPlayer(playerName);
                     if (found.isEmpty()) {
-                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Player not found: " + Chat.WHITE + playerName));
+                        src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.playerNotFound(playerName)));
                         return;
                     }
                     target = found.get();
                 } else if (src instanceof Player p) {
                     target = p;
                 } else {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.usage("/analyse event <name> [value] <player> (console must name a player)")));
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.consoleEventUsage()));
                     return;
                 }
                 plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
-                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getUsername()));
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventRecorded(eventName, value, target.getUsername())));
             } else if (sub.equals("reload")) {
                 try {
                     plugin.reload();
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.reloaded()));
                 } catch (IOException e) {
-                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Reload failed: " + e.getMessage()));
+                    plugin.log.warning("Could not reload: " + e.getMessage());
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.reloadFailed()));
                 }
             } else {
-                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>"));
+                src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.unknownCommand()));
             }
         }
 

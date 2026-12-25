@@ -25,7 +25,7 @@ public final class AnalyseConfigLoader {
         try {
             apply(cfg, MiniYaml.parse(text));
         } catch (RuntimeException e) {
-            log.warning("Analyse: couldn't read all of config.yml. Check the file for mistakes.");
+            log.warning("Couldn't read all of config.yml. Check the file for mistakes.");
         }
         return cfg;
     }

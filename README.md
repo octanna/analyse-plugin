@@ -59,7 +59,7 @@ Every command needs `analyse.admin`.
 
 | Command | What it does |
 |---|---|
-| `/analyse status` | `online` when a key is set and the endpoint is allowed, else `offline`. It does not test the connection. Also shows dropped events, if any, and the version: up to date, an available update, or that the update check failed |
+| `/analyse status` | Shows the version, whether an API key is added, and whether an update is out. It does not test the connection. Also shows dropped events, if any |
 | `/analyse link <api-key>` | Sets the key and sends right away. Saved to `config.yml` |
 | `/analyse event <name> [value] [player]` | Sends a custom event. The console must name a player |
 | `/analyse referrer <code>` | Sets the default referrer. Saved to `config.yml` |
