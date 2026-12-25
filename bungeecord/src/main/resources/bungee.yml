@@ -9,5 +9,5 @@ softDepends:
   - floodgate
 permissions:
   analyse.admin:
-    description: "Manage the Analyse plugin (link keys, reload, events, status, update checks)"
+    description: "Use the /analyse command"
     default: op

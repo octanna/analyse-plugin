@@ -3,7 +3,7 @@
   "name": "Analyse",
   "version": "0.1.0",
   "main": "net.analyse.velocity.AnalyseVelocityPlugin",
-  "description": "Analyse analytics proxy plugin — tracks proxy-level sessions without opening ports.",
+  "description": "Player analytics for Velocity proxies. Tracks joins and sessions without opening ports.",
   "authors": ["Analyse"],
   "dependencies": [],
   "annotations": {}

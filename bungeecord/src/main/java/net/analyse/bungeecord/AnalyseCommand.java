@@ -39,27 +39,27 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 var q = plugin.getQueue();
                 var cfg = plugin.getAnalyseConfig();
                 if (q == null) {
-                    AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Analyse didn't start. Check the console for errors.");
+                    AnalyseBungeePlugin.send(sender, Chat.notStarted());
                     return;
                 }
-                AnalyseBungeePlugin.send(sender, Chat.statusLine(cfg.isConfigured(), q.droppedCount()));
                 var http = plugin.getHttpClient();
-                if (http != null && http.getDroppedCustomEvents() > 0) {
-                    AnalyseBungeePlugin.send(sender, "  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents()));
-                }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null) AnalyseBungeePlugin.send(sender, "  " + net.analyse.core.update.UpdateCommand.statusLine(uc));
+                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                        http == null ? 0 : http.getDroppedCustomEvents(),
+                        uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
+                    AnalyseBungeePlugin.send(sender, line);
+                }
             }
             case "update" -> {
                 if (denied(sender)) return;
                 var uc = plugin.getUpdateChecker();
                 if (uc == null || !plugin.getAnalyseConfig().isUpdateCheckEnabled()) {
-                    AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Update checker disabled.");
+                    AnalyseBungeePlugin.send(sender, Chat.updatesOff());
                     return;
                 }
                 AnalyseBungeePlugin.send(sender, Chat.checking());
                 try { plugin.getDispatcher().worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
-                        uc, plugin.updateTarget(), msg -> AnalyseBungeePlugin.send(sender, msg))); } catch (java.util.concurrent.RejectedExecutionException ex) { AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Busy, try again in a moment."); }
+                        uc, plugin.updateTarget(), msg -> AnalyseBungeePlugin.send(sender, msg))); } catch (java.util.concurrent.RejectedExecutionException ex) { AnalyseBungeePlugin.send(sender, Chat.busy()); }
             }
             case "link" -> {
                 if (denied(sender)) return;
@@ -70,14 +70,14 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 boolean saved = plugin.saveConfigValue("api-key", args[1]);
                 plugin.getAnalyseConfig().setApiKey(args[1]);
                 plugin.getDispatcher().configure(plugin.getAnalyseConfig());
-                AnalyseBungeePlugin.send(sender, "  " + Chat.linked());
-                if (!saved) AnalyseBungeePlugin.send(sender, "  " + Chat.notSaved());
+                AnalyseBungeePlugin.send(sender, Chat.linked());
+                if (!saved) AnalyseBungeePlugin.send(sender, Chat.notSaved());
                 plugin.flushSoon();
             }
             case "reload" -> {
                 if (denied(sender)) return;
                 plugin.reloadAnalyseConfig();
-                AnalyseBungeePlugin.send(sender, "  " + Chat.reloaded());
+                AnalyseBungeePlugin.send(sender, Chat.reloaded());
             }
             case "referrer" -> {
                 if (denied(sender)) return;
@@ -87,13 +87,13 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 }
                 boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getAnalyseConfig().setDefaultReferrer(args[1]);
-                AnalyseBungeePlugin.send(sender, "  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]);
-                if (!saved) AnalyseBungeePlugin.send(sender, "  " + Chat.notSaved());
+                AnalyseBungeePlugin.send(sender, Chat.referrerSet(args[1]));
+                if (!saved) AnalyseBungeePlugin.send(sender, Chat.notSaved());
             }
             case "event" -> {
                 if (denied(sender)) return;
                 if (args.length < 2) {
-                    AnalyseBungeePlugin.send(sender, Chat.usage("/analyse event <name> [value] [player]"));
+                    AnalyseBungeePlugin.send(sender, Chat.eventUsage());
                     return;
                 }
                 String eventName = args[1];
@@ -104,23 +104,23 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     try { value = Double.parseDouble(args[idx]); idx++; } catch (NumberFormatException ignored) { playerName = args[idx]; idx++; }
                 }
                 if (idx < args.length) {
-                    if (playerName != null) { AnalyseBungeePlugin.send(sender, Chat.usage("/analyse event <name> [value] [player]")); return; }
+                    if (playerName != null) { AnalyseBungeePlugin.send(sender, Chat.eventUsage()); return; }
                     playerName = args[idx]; idx++;
                 }
-                if (idx < args.length) { AnalyseBungeePlugin.send(sender, Chat.usage("/analyse event <name> [value] [player]")); return; }
+                if (idx < args.length) { AnalyseBungeePlugin.send(sender, Chat.eventUsage()); return; }
                 ProxiedPlayer target = null;
                 if (playerName != null) {
                     target = plugin.getProxy().getPlayer(playerName);
-                    if (target == null) { AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Player not found: " + Chat.WHITE + playerName); return; }
+                    if (target == null) { AnalyseBungeePlugin.send(sender, Chat.playerNotFound(playerName)); return; }
                 } else if (sender instanceof ProxiedPlayer pp) { target = pp; } else {
-                    AnalyseBungeePlugin.send(sender, Chat.usage("/analyse event <name> [value] <player> (console must name a player)"));
+                    AnalyseBungeePlugin.send(sender, Chat.consoleEventUsage());
                     return;
                 }
                 plugin.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
-                AnalyseBungeePlugin.send(sender, Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getName());
+                AnalyseBungeePlugin.send(sender, Chat.eventRecorded(eventName, value, target.getName()));
             }
-            default -> AnalyseBungeePlugin.send(sender, Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>");
+            default -> AnalyseBungeePlugin.send(sender, Chat.unknownCommand());
         }
     }
 
