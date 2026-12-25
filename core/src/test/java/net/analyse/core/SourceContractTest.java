@@ -1,0 +1,71 @@
+package net.analyse.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Checks across every module's source that no single class can test. Runs from core/. */
+class SourceContractTest {
+    private static final Path ROOT = Path.of("..");
+
+    private static List<Path> sources() throws IOException {
+        try (Stream<Path> files = Files.walk(ROOT)) {
+            List<Path> out = files
+                    .filter(p -> p.toString().contains("src/main/".replace("/", p.getFileSystem().getSeparator())))
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .toList();
+            assertTrue(out.size() > 20, "found the plugin sources");
+            return out;
+        }
+    }
+
+    private static String read(String path) throws IOException {
+        return Files.readString(ROOT.resolve(path));
+    }
+
+    private static void assertNoneMatch(String regex) throws IOException {
+        Pattern pattern = Pattern.compile(regex);
+        for (Path source : sources()) {
+            assertFalse(pattern.matcher(Files.readString(source)).find(), source + " matches " + regex);
+        }
+    }
+
+    // A command must not claim a player opted out unless tracking really stops.
+    @Test
+    void noCommandClaimsAPlayerOptedOut() throws IOException {
+        assertNoneMatch("\"optout\"|Opted out");
+    }
+
+    @Test
+    void messagesStayFreeOfInternalWording() throws IOException {
+        assertNoneMatch("Queue size:|flush failed:|Next batch in|Not initialised|expansion registered"
+                + "|PlaceholderAPI expansion:|config parse error|failed to init|checksum mismatch|Folia disabled");
+    }
+
+    @Test
+    void everyPlatformStatusShowsTheProNotice() throws IOException {
+        for (String path : List.of(
+                "paper/src/main/java/net/analyse/paper/command/AnalyseCommand.java",
+                "folia/src/main/java/net/analyse/folia/AnalyseCommand.java",
+                "bungeecord/src/main/java/net/analyse/bungeecord/AnalyseCommand.java",
+                "velocity/src/main/java/net/analyse/velocity/AnalyseVelocityPlugin.java")) {
+            assertTrue(read(path).contains("customEventsRequirePro("), path);
+        }
+    }
+
+    @Test
+    void getStatReadsThroughTheCacheOffTheMainThread() throws IOException {
+        String api = read("paper/src/main/java/net/analyse/paper/AnalyseAPI.java");
+        assertTrue(api.contains("getCachedStat("));
+        assertTrue(api.contains("fetchStat("));
+        assertTrue(api.contains("worker().execute"));
+    }
+}
