@@ -35,7 +35,7 @@ public class PlayerListener implements Listener {
         var uc = plugin.updateCheckerIfLoaded();
         if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && player.hasPermission("analyse.admin")) {
             var r = uc.latestRelease();
-            player.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(plugin.getPluginVersion(), r.version(), r.htmlUrl())));
+            player.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(r.version())));
         }
 
         PlayerJoinEvent ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(player.getVirtualHost()), cfg.getDefaultReferrer(), !player.hasPlayedBefore());

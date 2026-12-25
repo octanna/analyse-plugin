@@ -34,15 +34,13 @@ public class AnalyseCommand implements BasicCommand {
                 }
                 var q = plugin.getQueue();
                 var cfg = plugin.getAnalyseConfig();
-                // simplified status – single line
-
-                sender.sendMessage(MM.deserialize(Chat.statusLine(cfg.isConfigured(), q.droppedCount())));
                 var http = plugin.getHttpClient();
-                if (http != null && http.getDroppedCustomEvents() > 0) {
-                    sender.sendMessage(MM.deserialize("  " + Chat.customEventsRequirePro(http.getDroppedCustomEvents())));
-                }
                 var uc = plugin.getUpdateChecker();
-                if (uc != null) sender.sendMessage(MM.deserialize("  " + net.analyse.core.update.UpdateCommand.statusLine(uc)));
+                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                        http == null ? 0 : http.getDroppedCustomEvents(),
+                        uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
+                    sender.sendMessage(MM.deserialize(line));
+                }
             }
             case "update" -> {
                 if (!sender.hasPermission("analyse.admin")) {
@@ -50,16 +48,16 @@ public class AnalyseCommand implements BasicCommand {
                     return;
                 }
                 var uc = plugin.getUpdateChecker();
-                if (uc == null || !plugin.getAnalyseConfig().isUpdateCheckEnabled()) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Update checker disabled.")); return; }
+                if (uc == null || !plugin.getAnalyseConfig().isUpdateCheckEnabled()) { sender.sendMessage(MM.deserialize(Chat.updatesOff())); return; }
                 sender.sendMessage(MM.deserialize(Chat.checking()));
                 // Folia has no global async scheduler: use the plugin's bounded worker pool.
                 try { plugin.getDispatcher().worker().execute(() -> net.analyse.core.update.UpdateCommand.run(
-                        uc, plugin.updateTarget(), msg -> sender.sendMessage(MM.deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Busy, try again in a moment.")); }
+                        uc, plugin.updateTarget(), msg -> sender.sendMessage(MM.deserialize(msg)))); } catch (java.util.concurrent.RejectedExecutionException ex) { sender.sendMessage(MM.deserialize(Chat.busy())); }
             }
             case "reload" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
                 plugin.reloadConfig();
-                sender.sendMessage(MM.deserialize("  " + Chat.reloaded()));
+                sender.sendMessage(MM.deserialize(Chat.reloaded()));
             }
             case "link" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
@@ -67,8 +65,8 @@ public class AnalyseCommand implements BasicCommand {
                 boolean saved = plugin.saveConfigValue("api-key", args[1]);
                 plugin.getAnalyseConfig().setApiKey(args[1]);
                 plugin.applyConfig();
-                sender.sendMessage(MM.deserialize("  " + Chat.linked()));
-                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
+                sender.sendMessage(MM.deserialize(Chat.linked()));
+                if (!saved) sender.sendMessage(MM.deserialize(Chat.notSaved()));
                 plugin.flushSoon();
             }
             case "referrer" -> {
@@ -76,30 +74,30 @@ public class AnalyseCommand implements BasicCommand {
                 if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse referrer <code>"))); return; }
                 boolean saved = plugin.saveConfigValue("default-referrer", args[1]);
                 plugin.getAnalyseConfig().setDefaultReferrer(args[1]);
-                sender.sendMessage(MM.deserialize("  " + Chat.WHITE + "Default referrer → " + Chat.BLUE_LIGHT + args[1]));
-                if (!saved) sender.sendMessage(MM.deserialize("  " + Chat.notSaved()));
+                sender.sendMessage(MM.deserialize(Chat.referrerSet(args[1])));
+                if (!saved) sender.sendMessage(MM.deserialize(Chat.notSaved()));
             }
             case "event" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
-                if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] [player]"))); return; }
+                if (args.length < 2) { sender.sendMessage(MM.deserialize(Chat.eventUsage())); return; }
                 String eventName = args[1];
                 Double value = null;
                 String playerName = null;
                 int idx = 2;
                 if (idx < args.length) { try { value = Double.parseDouble(args[idx]); idx++; } catch (NumberFormatException ignored) { playerName = args[idx]; idx++; } }
-                if (idx < args.length) { if (playerName != null) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] [player]"))); return; } playerName = args[idx]; idx++; }
-                if (idx < args.length) { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] [player]"))); return; }
+                if (idx < args.length) { if (playerName != null) { sender.sendMessage(MM.deserialize(Chat.eventUsage())); return; } playerName = args[idx]; idx++; }
+                if (idx < args.length) { sender.sendMessage(MM.deserialize(Chat.eventUsage())); return; }
                 org.bukkit.entity.Player target = null;
                 if (playerName != null) {
                     @SuppressWarnings("deprecation") var found = plugin.getServer().getPlayerExact(playerName);
                     target = found != null ? found : plugin.getServer().getPlayer(playerName);
-                    if (target == null) { sender.sendMessage(MM.deserialize(Chat.RED + "✕ Player not found: " + Chat.WHITE + playerName)); return; }
-                } else if (sender instanceof org.bukkit.entity.Player pl) { target = pl; } else { sender.sendMessage(MM.deserialize(Chat.usage("/analyse event <name> [value] <player> (console must name a player)"))); return; }
+                    if (target == null) { sender.sendMessage(MM.deserialize(Chat.playerNotFound(playerName))); return; }
+                } else if (sender instanceof org.bukkit.entity.Player pl) { target = pl; } else { sender.sendMessage(MM.deserialize(Chat.consoleEventUsage())); return; }
                 plugin.offer(new net.analyse.core.model.CustomEvent(plugin.toPlayer(target), eventName, value, null));
                 plugin.flushSoon();
-                sender.sendMessage(MM.deserialize(Chat.GREEN + "✓ " + Chat.WHITE + "Event " + Chat.BLUE_LIGHT + eventName + (value != null ? " " + Chat.GREY + "=" + value : "") + Chat.WHITE + " → " + target.getName()));
+                sender.sendMessage(MM.deserialize(Chat.eventRecorded(eventName, value, target.getName())));
             }
-            default -> sender.sendMessage(MM.deserialize(Chat.RED + "✕ Unknown subcommand. " + Chat.GREY + "Try " + Chat.BLUE_LIGHT + "/analyse <status|link|update|reload|event>"));
+            default -> sender.sendMessage(MM.deserialize(Chat.unknownCommand()));
         }
     }
 
