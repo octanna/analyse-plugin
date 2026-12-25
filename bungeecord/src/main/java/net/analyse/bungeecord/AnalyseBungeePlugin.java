@@ -58,7 +58,7 @@ public class AnalyseBungeePlugin extends Plugin {
         dispatcher.start();
 
         if (!config.hasApiKey()) {
-            log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
+            log.warning("No API key, so nothing is sent. Get one at https://useanalyse.com/dashboard/settings and run /analyse link <api-key>");
         }
 
         listener = new BungeePlayerListener(this);
@@ -75,7 +75,7 @@ public class AnalyseBungeePlugin extends Plugin {
             }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
-        log.info("Analyse enabled");
+        log.info("Enabled");
         dispatcher.log().fine("Server ID: " + serverId);
     }
 
@@ -87,7 +87,7 @@ public class AnalyseBungeePlugin extends Plugin {
         }
         // Final send, capped at 3s so a slow endpoint can't stall shutdown.
         if (dispatcher != null) dispatcher.shutdown(3000);
-        log.info("Analyse disabled");
+        log.info("Disabled");
     }
 
     public void offer(IngestEvent event) {
@@ -117,7 +117,7 @@ public class AnalyseBungeePlugin extends Plugin {
         try {
             ConfigFile.writeDefault(configFile(), getResourceAsStream("config.yml"));
         } catch (IOException e) {
-            log.warning("Analyse: could not write the default config.yml: " + e.getMessage());
+            log.warning("Could not write the default config.yml: " + e.getMessage());
         }
     }
 
@@ -127,7 +127,7 @@ public class AnalyseBungeePlugin extends Plugin {
             ConfigFile.set(configFile(), key, value);
             return true;
         } catch (IOException e) {
-            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            log.warning("Could not save " + key + " to config.yml: " + e);
             return false;
         }
     }
@@ -160,7 +160,8 @@ public class AnalyseBungeePlugin extends Plugin {
     /** MiniMessage line → legacy chat, matching the other adapters' coloured output. */
     static void send(CommandSender sender, String miniMessage) {
         var component = MiniMessage.miniMessage().deserialize(miniMessage);
-        String legacy = LegacyComponentSerializer.legacySection().serialize(component);
+        String legacy = LegacyComponentSerializer.builder().character('§')
+                .hexColors().useUnusualXRepeatedCharacterHexFormat().build().serialize(component);
         sender.sendMessage(TextComponent.fromLegacyText(legacy));
     }
 

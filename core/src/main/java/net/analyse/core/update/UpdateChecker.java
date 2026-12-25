@@ -130,7 +130,7 @@ public class UpdateChecker {
             HttpResponse<String> resp = transport.client().send(req, HttpResponse.BodyHandlers.ofString());
             int code = resp.statusCode();
             if (code < 200 || code >= 300 || resp.body() == null) {
-                log.fine("Couldn't check for updates: the server answered " + code + ".");
+                log.fine("Couldn't check for updates: the API answered " + code + ".");
                 checkFailed = true;
                 return isUpdateAvailable();
             }
@@ -145,10 +145,10 @@ public class UpdateChecker {
             checkFailed = false;
 
             if (isUpdateAvailable()) {
-                log.info("Analyse update available: " + currentVersion + " -> " + info.version()
+                log.info("Update available: " + currentVersion + " -> " + info.version()
                         + ". Run /analyse update to install it.");
             } else {
-                log.fine("Analyse " + currentVersion + " is up to date.");
+                log.fine("Version " + currentVersion + " is up to date.");
             }
             return isUpdateAvailable();
         } catch (InterruptedException e) {
@@ -227,7 +227,7 @@ public class UpdateChecker {
             tmp = Files.createTempFile(dir, ".analyse-", ".part");
             String got = download(r.downloadUrl(), tmp);
             if (!MessageDigest.isEqual(got.getBytes(), r.sha256().getBytes())) {
-                log.warning("Analyse: the update didn't pass its safety check, so it wasn't installed.");
+                log.warning("The update didn't pass its safety check, so it wasn't installed.");
                 throw new UpdateException("The download didn't pass its safety check. Nothing was changed.");
             }
             try {
@@ -236,7 +236,7 @@ public class UpdateChecker {
                 Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
             }
             tmp = null;
-            log.info("Analyse " + r.version() + " downloaded to " + target + ". Restart to finish updating.");
+            log.info("Version " + r.version() + " downloaded to " + target + ". Restart to finish updating.");
             return r.version();
         } catch (UpdateException e) {
             throw e;
@@ -256,7 +256,7 @@ public class UpdateChecker {
 
     /** Streams {@code url} into {@code dest}; returns the lowercase hex SHA-256 of what was written. */
     private String download(String url, Path dest) throws IOException, InterruptedException {
-        if (!Endpoints.isSecure(url)) throw new UpdateException("Refusing a non-HTTPS download.");
+        if (!Endpoints.isSecure(url)) throw new UpdateException("The download link isn't secure, so nothing was downloaded.");
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                 .timeout(DOWNLOAD_TIMEOUT)
                 .header("User-Agent", "Analyse-plugin/" + currentVersion + " (" + platform + ")")

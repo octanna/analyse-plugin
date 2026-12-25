@@ -49,7 +49,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         config = readConfig();
 
         if (!config.hasApiKey()) {
-            log.warning("Analyse: api-key not set. Get one at https://useanalyse.com/dashboard/settings");
+            log.warning("No API key, so nothing is sent. Get one at https://useanalyse.com/dashboard/settings and run /analyse link <api-key>");
         }
 
         dispatcher = new Dispatcher(pluginType, pluginVersion, serverId, sessions, log);
@@ -82,7 +82,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
             }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
         }
 
-        log.info("Analyse enabled");
+        log.info("Enabled");
         dispatcher.log().fine("Server ID: " + serverId);
     }
 
@@ -95,7 +95,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         }
         // Final send capped at 3s so a slow or unreachable endpoint can never stall shutdown.
         if (dispatcher != null) dispatcher.shutdown(3000);
-        log.info("Analyse disabled");
+        log.info("Disabled");
         INSTANCE = null;
     }
 
@@ -126,7 +126,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
             ConfigFile.set(getDataFolder().toPath().resolve("config.yml"), key, value);
             return true;
         } catch (IOException e) {
-            log.warning("Analyse: could not save " + key + " to config.yml: " + e);
+            log.warning("Could not save " + key + " to config.yml: " + e);
             return false;
         }
     }

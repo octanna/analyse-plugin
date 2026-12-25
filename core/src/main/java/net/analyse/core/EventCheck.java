@@ -34,14 +34,14 @@ final class EventCheck {
     /** False when the event can't be sent at all. May remove a custom event's bad value or props. */
     boolean accept(IngestEvent event) {
         if (event instanceof StatEvent s) {
-            String label = "stat " + quote(s.statName);
+            String label = "Stat " + quote(s.statName);
             if (!nameOk(label, s.statName) || !playerOk(label, s.player)) return false;
             if (s.value == null || !Double.isFinite(s.value)) {
                 warn(label + " not sent. The value is not a number.");
                 return false;
             }
         } else if (event instanceof CustomEvent c) {
-            String label = "event " + quote(c.eventName);
+            String label = "Event " + quote(c.eventName);
             if (!nameOk(label, c.eventName) || !playerOk(label, c.player)) return false;
             if (c.value != null && !Double.isFinite(c.value)) {
                 warn(label + ": value left out. It is not a number.");
@@ -101,6 +101,6 @@ final class EventCheck {
 
     private void warn(String message) {
         if (warned.size() >= MAX_REMEMBERED) warned.clear();
-        if (warned.add(message)) log.warning("Analyse: " + message);
+        if (warned.add(message)) log.warning(message);
     }
 }

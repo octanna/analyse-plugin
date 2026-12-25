@@ -102,7 +102,7 @@ public class IngestHttpClient {
         if (apiKey.chars().allMatch(c -> c > 0x20 && c < 0x7f)) return true;
         if (!warnedBadKey) {
             warnedBadKey = true;
-            log.warning("Analyse: the api-key contains a space or an invalid character, so nothing is sent. Copy it again from https://useanalyse.com/dashboard/settings");
+            log.warning("The api-key contains a space or an invalid character, so nothing is sent. Copy it again from https://useanalyse.com/dashboard/settings");
         }
         return false;
     }
@@ -112,7 +112,7 @@ public class IngestHttpClient {
         if (Endpoints.isSecure(url)) return true;
         if (!warnedInsecure) {
             warnedInsecure = true;
-            log.warning("Analyse: the endpoint must start with https://, so nothing is sent. Check endpoint in config.yml.");
+            log.warning("The endpoint must start with https://, so nothing is sent. Check endpoint in config.yml.");
         }
         return false;
     }
@@ -130,7 +130,7 @@ public class IngestHttpClient {
      */
     public Outcome sendBatch(byte[] body, int length, boolean gzip, String batchId, int eventCount) {
         if (!hasKey()) {
-            log.warning("Analyse: api-key not set, so no data is sent. Get one at https://useanalyse.com/dashboard/settings");
+            log.warning("No API key, so nothing is sent. Get one at https://useanalyse.com/dashboard/settings and run /analyse link <api-key>");
             return Outcome.REJECTED;
         }
         if (!keyUsable()) return Outcome.REJECTED;
@@ -169,19 +169,19 @@ public class IngestHttpClient {
             return Outcome.NO_GZIP;
         }
         if (code == 408 || code == 429 || code >= 500) {
-            log.fine("The server answered " + code + ". Will try again.");
+            log.fine("The API answered " + code + ". Will try again.");
             return Outcome.RETRY;
         }
         if (!warnedRejected) {
             warnedRejected = true;
-            log.warning("Analyse: the server rejected the data (" + code + "). " + (code == 401 || code == 403
+            log.warning("Analyse rejected the data (" + code + "). " + (code == 401 || code == 403
                     ? "Check your api-key."
                     : "Set log-level to DEBUG in config.yml to see why."));
         }
         if (log.isLoggable(Level.FINE)) {
             // Remove the key before shortening, so no part of it is left at the cut.
             String msg = resp.body() == null ? "" : resp.body().replace(apiKey, "[api-key]");
-            log.fine("The server rejected the data (" + code + "): " + (msg.length() > 2048 ? msg.substring(0, 2048) : msg));
+            log.fine("Analyse rejected the data (" + code + "): " + (msg.length() > 2048 ? msg.substring(0, 2048) : msg));
         }
         return Outcome.REJECTED;
     }
@@ -199,7 +199,7 @@ public class IngestHttpClient {
         int previous = this.droppedCustomEvents;
         this.droppedCustomEvents = dropped;
         if (dropped > 0 && previous == 0) {
-            log.warning("Analyse: " + dropped + " custom event(s) dropped. Custom events require a Pro plan. Run /analyse status for details.");
+            log.warning(dropped + " custom event(s) dropped. Custom events require a Pro plan. Run /analyse status for details.");
         }
     }
 
@@ -256,7 +256,7 @@ public class IngestHttpClient {
             HttpResponse<String> resp = transport.client().send(request(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
             code = resp.statusCode();
             if (code < 200 || code >= 300) {
-                log.fine("Couldn't read stats: the server answered " + code + ".");
+                log.fine("Couldn't read stats: the API answered " + code + ".");
                 return new Read<>(code, retryAfterMs(resp), null);
             }
             String body = resp.body();
