@@ -82,4 +82,22 @@ class SourceContractTest {
         assertFalse(read("paper/src/main/java/net/analyse/paper/AnalyseAPI.java").toLowerCase().contains("stub"));
     }
 
+
+    // The server ends a session once check-ins stop for 3 minutes.
+    @Test
+    void checkInsAndTheOnlineListKeepSessionsOpen() throws IOException {
+        String batch = read("core/src/main/java/net/analyse/core/model/BatchEnvelope.java");
+        assertTrue(batch.contains("List<String> online"));
+        String dispatcher = read("core/src/main/java/net/analyse/core/Dispatcher.java");
+        assertTrue(Pattern.compile("IDLE_HEARTBEAT_MS\\s*=\\s*25_000").matcher(dispatcher).find(), "idle check-in");
+        assertTrue(Pattern.compile("ONLINE_EVERY_MS\\s*=\\s*300_000").matcher(dispatcher).find(), "online list");
+        assertTrue(Pattern.compile("env\\.online\\s*=").matcher(dispatcher).find(), "online list is sent");
+        for (String path : List.of(
+                "paper/src/main/java/net/analyse/paper/AnalysePaperPlugin.java",
+                "folia/src/main/java/net/analyse/folia/AnalyseFoliaPlugin.java",
+                "velocity/src/main/java/net/analyse/velocity/AnalyseVelocityPlugin.java")) {
+            assertTrue(Pattern.compile("new Dispatcher\\(.*sessions, log\\)").matcher(read(path)).find(), path);
+        }
+    }
+
 }
