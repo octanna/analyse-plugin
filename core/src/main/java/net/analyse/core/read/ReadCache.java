@@ -6,7 +6,10 @@ import net.analyse.core.model.ReadLeaderboard;
 import net.analyse.core.model.ReadPlayer;
 import net.analyse.core.util.Caches;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,9 +26,10 @@ import java.util.function.LongSupplier;
  * the main thread and calls placeholders constantly, so reads here never
  * block: they return the last snapshot (null/0 until the first fetch
  * lands) and refresh it on an injected executor when it goes stale.
- * Stale keys wait in line, each at most once, for at most two workers. A
- * failure every key would share (bad key, plan, rate limit, no answer)
- * pauses all reads; an unknown player or stat backs off alone.
+ * Stale keys wait in line, each at most once, for at most two workers.
+ * Players are fetched up to 100 at a time, or one by one on a server too
+ * old for that. A failure every key would share (bad key, plan, rate limit,
+ * no answer) pauses all reads; an unknown player or stat backs off alone.
  */
 public final class ReadCache {
     /** How long a snapshot stays fresh before the next read refreshes it. */
@@ -46,6 +50,18 @@ public final class ReadCache {
     /** Pause when the worker pool takes no more work. */
     static final long BUSY_PAUSE_MS = 1_000;
     private static final int MAX_WORKERS = 2;
+    /** Most players in one request (the server's limit). */
+    static final int BATCH = 100;
+    /** Batches that time out are halved, down to this. */
+    static final int MIN_BATCH = 10;
+    /**
+     * A player this old rides along with the next batch but doesn't start one.
+     * Without it, players who joined at different times would each go stale,
+     * and be fetched, on their own.
+     */
+    static final long RIDE_ALONG_MS = TTL_MS / 2;
+    /** How long to use smaller batches, or none, after the server couldn't answer one. */
+    static final long NO_BATCH_MS = 600_000;
 
     private volatile IngestHttpClient http;
     private final Executor refresher;
@@ -55,6 +71,13 @@ public final class ReadCache {
     /** Stale keys in the order they were asked for. Every key here is also in inFlight. */
     private final Queue<Refresh> waiting = new ConcurrentLinkedQueue<>();
     private final AtomicInteger workers = new AtomicInteger();
+    /** Players are fetched one by one until this, on {@link #clock}. */
+    private volatile long singlesUntil = Long.MIN_VALUE;
+    /** Batches hold at most {@link #smallBatch} players until this, on {@link #clock}. */
+    private volatile long smallUntil = Long.MIN_VALUE;
+    private volatile int smallBatch = BATCH;
+    /** Stats (lower-cased) whose rank was ever read: the only ranks worth asking for. */
+    private final Set<String> rankStats = ConcurrentHashMap.newKeySet();
 
     private final ConcurrentMap<String, Entry<ReadPlayer>> players = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Entry<ReadLeaderboard>> leaderboards = new ConcurrentHashMap<>();
@@ -66,6 +89,8 @@ public final class ReadCache {
     private static final class Entry<T> {
         final T value;
         final long fetchedAtMs;
+        /** Already waiting to ride along, so the next reads needn't check again. */
+        volatile boolean inLine;
         Entry(T value, long fetchedAtMs) {
             this.value = value;
             this.fetchedAtMs = fetchedAtMs;
@@ -92,6 +117,8 @@ public final class ReadCache {
         this.http = http;
         retryAfter.clear();
         pausedUntil = Long.MIN_VALUE;
+        singlesUntil = Long.MIN_VALUE;
+        smallUntil = Long.MIN_VALUE;
     }
 
     private static String key(String name) {
@@ -102,17 +129,34 @@ public final class ReadCache {
         return clock.getAsLong() < pausedUntil;
     }
 
+    private boolean batching(long now) {
+        return now >= singlesUntil;
+    }
+
+    private int batchSize(long now) {
+        return now >= smallUntil ? BATCH : smallBatch;
+    }
+
     /** Puts a stale key in line. Any thread; never blocks, never throws. */
     private void refreshIfStale(boolean isPlayer, String key, String name, Entry<?> entry) {
         long now = clock.getAsLong();
-        if (now < pausedUntil || (entry != null && now - entry.fetchedAtMs < TTL_MS)) return;
+        if (now < pausedUntil) return;
+        long age = entry == null ? TTL_MS : now - entry.fetchedAtMs;
+        if (age >= TTL_MS) enqueue(isPlayer, key, name, now, true);
+        else if (isPlayer && age >= RIDE_ALONG_MS && !entry.inLine && batching(now)) {
+            entry.inLine = true;
+            enqueue(true, key, name, now, false);
+        }
+    }
+
+    private void enqueue(boolean isPlayer, String key, String name, long now, boolean start) {
         String flightKey = (isPlayer ? "p:" : "l:") + key;
         Long backoff = retryAfter.get(flightKey);
         if (backoff != null && backoff > now) return;
         if (inFlight.size() < MAX_PLAYERS && inFlight.add(flightKey)) {
             waiting.add(new Refresh(flightKey, key, name, isPlayer));
         }
-        startWorker();
+        if (start) startWorker();
     }
 
     private void startWorker() {
@@ -130,23 +174,77 @@ public final class ReadCache {
         }
     }
 
-    /** One refresh, then back to the end of the pool's queue so other work (update checks) gets a turn. */
+    /**
+     * One batch of players or one single refresh, then back to the end of the
+     * pool's queue so other work (update checks) gets a turn.
+     */
     private void work() {
-        Refresh next = paused() ? null : waiting.poll();
-        if (next == null) {
+        List<Refresh> players = new ArrayList<>();
+        Refresh single = null;
+        long now = clock.getAsLong();
+        int max = batchSize(now);
+        while (single == null && players.size() < max && now >= pausedUntil) {
+            Refresh r = waiting.poll();
+            if (r == null) break;
+            if (r.isPlayer && batching(now)) players.add(r);
+            else single = r;
+        }
+        if (players.isEmpty() && single == null) {
             workers.decrementAndGet();
             // A key may have arrived after the poll, while this worker still counted as busy.
             if (!paused()) startWorker();
             return;
         }
-        try {
-            refresh(next);
-        } catch (RuntimeException e) {
-            backOff(next.flightKey);
-        } finally {
-            inFlight.remove(next.flightKey);
+        if (!players.isEmpty()) run(players, () -> refreshBatch(players));
+        if (single != null) {
+            Refresh r = single;
+            if (paused()) waiting.add(r);
+            else run(List.of(r), () -> refresh(r));
         }
         submitWorker();
+    }
+
+    private void run(List<Refresh> refreshes, Runnable fetch) {
+        try {
+            fetch.run();
+        } catch (RuntimeException e) {
+            for (Refresh r : refreshes) backOff(r.flightKey);
+        } finally {
+            for (Refresh r : refreshes) inFlight.remove(r.flightKey);
+        }
+    }
+
+    /** Leaves in {@code batch} what is done with; the rest is back in line. */
+    private void refreshBatch(List<Refresh> batch) {
+        IngestHttpClient client = http;
+        Read<Map<String, ReadPlayer>> read = client == null ? null
+                : client.fetchPlayers(batch.stream().map(Refresh::key).toList(), Set.copyOf(rankStats));
+        if (read != null && read.value() != null) {
+            for (Refresh r : batch) {
+                ReadPlayer player = read.value().get(r.key);
+                store(players, r.key, player, MAX_PLAYERS);
+                if (player == null) backOff(r.flightKey);
+                else retryAfter.remove(r.flightKey);
+            }
+            return;
+        }
+        synchronized (this) {
+            if (client != http) return; // an answer to the old key
+            long pause = client == null ? RETRY_BACKOFF_MS : pauseMs(read.status(), read.retryAfterMs());
+            if (pause > 0) pauseFor(pause);
+            if (read != null && timedOut(read.status())) {
+                long now = clock.getAsLong();
+                smallBatch = Math.max(MIN_BATCH, batchSize(now) / 2);
+                smallUntil = now + NO_BATCH_MS;
+            }
+            // Not a failure single lookups would share: an older server (404 or 405), or trouble with batches only.
+            if (pause == 0 || pause == ERROR_PAUSE_MS) singlesUntil = clock.getAsLong() + NO_BATCH_MS;
+        }
+        // Back in line for single lookups. After a pause the next reads do that.
+        if (!paused()) {
+            for (Refresh r : batch) waiting.add(r);
+            batch.clear();
+        }
     }
 
     private void refresh(Refresh r) {
@@ -181,6 +279,11 @@ public final class ReadCache {
         if (value == null) return;
         snapshots.put(key, new Entry<>(value, clock.getAsLong()));
         Caches.trim(snapshots, max, e -> e.fetchedAtMs);
+    }
+
+    /** The server may have been too slow for the size of the request. */
+    private static boolean timedOut(int status) {
+        return status == Read.NO_ANSWER || status == 408 || status == 504;
     }
 
     /** How long a failed read stops every read; 0 when the failure is about its own key only. */
@@ -232,9 +335,17 @@ public final class ReadCache {
 
     /** Rank (1-based) of a player's latest stat value; 0 when unknown/unranked. */
     public int statRank(String playerName, String statName) {
+        // Before the read, so a first lookup already asks for it.
+        if (statName != null && !rankStats.contains(key(statName))) rankStats.add(key(statName));
         ReadPlayer player = player(playerName);
         ReadPlayer.Statistic s = player == null ? null : player.stat(statName);
-        return s == null ? 0 : s.rank;
+        if (s == null) return 0;
+        // Fetched before anyone asked for this rank: get it now, not when the snapshot goes stale.
+        if (!s.rankKnown && !paused()) {
+            rankStats.add(key(s.name));
+            enqueue(true, key(playerName), playerName, clock.getAsLong(), true);
+        }
+        return s.rank;
     }
 
     /** Total playtime in seconds (closed sessions plus the open one); 0 when unknown. */

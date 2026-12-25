@@ -12,7 +12,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
@@ -305,6 +310,43 @@ public class IngestHttpClient {
         Read<Object> r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
         Object node = r.value() == null ? null : Json.path(r.value(), "player");
         if (node == null) return r.with(null);
+        ReadPlayer player = readPlayer(node, null);
+        long now = System.currentTimeMillis();
+        for (ReadPlayer.Statistic s : player.statistics) {
+            cacheStat(statKey(playerName, s.name), new CachedStat(s.value, now));
+        }
+        return r.with(player);
+    }
+
+    /** Longest rank list put in a URL; past it, every rank is asked for instead. */
+    private static final int MAX_RANK_QUERY = 4_000;
+
+    /**
+     * Snapshots of up to 100 players in one request, by lower-cased name.
+     * Players the server doesn't know are missing from the map. Only the
+     * ranks of {@code rankStats} are fetched. Older servers answer 404 or
+     * 405. Blocking; off the main thread only.
+     *
+     * @param rankStats lower-cased; must not change during the call
+     */
+    public Read<Map<String, ReadPlayer>> fetchPlayers(Collection<String> names, Set<String> rankStats) {
+        StringBuilder query = new StringBuilder();
+        for (String name : names) query.append(query.isEmpty() ? "?name=" : "&name=").append(encodePath(name));
+        StringBuilder ranks = new StringBuilder();
+        for (String stat : rankStats) ranks.append("&rank=").append(encodePath(stat));
+        boolean all = ranks.length() > MAX_RANK_QUERY || rankStats.size() > 100;
+        Read<Object> r = readApiGet("/api/v1/server/player" + query + (all ? "&ranks=all" : ranks));
+        if (!(r.value() instanceof Map<?, ?> body) || !(body.get("players") instanceof List<?> list)) return r.with(null);
+        Map<String, ReadPlayer> players = new HashMap<>();
+        for (Object node : list) {
+            ReadPlayer player = readPlayer(node, all ? null : rankStats);
+            if (player.name != null) players.put(player.name.toLowerCase(Locale.ROOT), player);
+        }
+        return r.with(players);
+    }
+
+    /** @param rankStats the stats whose rank was asked for, lower-cased; null for all */
+    private static ReadPlayer readPlayer(Object node, Set<String> rankStats) {
         ReadPlayer player = new ReadPlayer();
         player.name = Json.str(node, "name");
         player.uuid = Json.str(node, "uuid");
@@ -312,18 +354,16 @@ public class IngestHttpClient {
         player.referrer = Json.str(node, "referrer");
         player.sessions = (long) Json.num(node, "sessions", 0);
         player.playSeconds = (long) Json.num(node, "playSeconds", 0);
-        long now = System.currentTimeMillis();
         for (Object entry : Json.list(node, "statistics")) {
             ReadPlayer.Statistic s = new ReadPlayer.Statistic();
             s.name = Json.str(entry, "name");
             s.value = Json.num(entry, "value", 0);
             s.rank = (int) Json.num(entry, "rank", 0);
-            if (s.name != null) {
-                player.statistics.add(s);
-                cacheStat(statKey(playerName, s.name), new CachedStat(s.value, now));
-            }
+            if (s.name == null) continue;
+            s.rankKnown = rankStats == null || rankStats.contains(s.name.toLowerCase(Locale.ROOT));
+            player.statistics.add(s);
         }
-        return r.with(player);
+        return player;
     }
 
     /** Full leaderboard for one stat (latest value per player, best first). Blocking; off the main thread only. */
