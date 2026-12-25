@@ -12,7 +12,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
@@ -225,29 +230,48 @@ public class IngestHttpClient {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    /** A read-API response: status code plus parsed body (null when the body was empty or not JSON). */
-    private record ReadResult(int status, Object json) {}
+    /** One read: the value, or null with the status and Retry-After (0 when absent) that say why. */
+    public record Read<T>(int status, long retryAfterMs, T value) {
+        /** Timed out, unreachable, or not sent because the key or endpoint can't be used. */
+        public static final int NO_ANSWER = 0;
 
-    /** Blocking GET against the Server Read API; null on network failure. Call off the main thread. */
-    private ReadResult readApiGet(String path) {
-        if (!hasKey() || endpoint.isEmpty() || !keyUsable()) return null;
+        <R> Read<R> with(R other) {
+            return new Read<>(status, retryAfterMs, other);
+        }
+    }
+
+    /** Retry-After in seconds, as our API sends it; 0 when absent or in the date form. */
+    private static long retryAfterMs(HttpResponse<?> resp) {
+        try {
+            long seconds = Long.parseLong(resp.headers().firstValue("Retry-After").orElse("0").trim());
+            return Math.max(0, Math.min(86_400, seconds)) * 1_000;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** Blocking GET against the Server Read API; the value is null without a 2xx JSON body. Call off the main thread. */
+    private Read<Object> readApiGet(String path) {
+        Read<Object> unanswered = new Read<>(Read.NO_ANSWER, 0, null);
+        if (!hasKey() || endpoint.isEmpty() || !keyUsable()) return unanswered;
         String url = Endpoints.base(endpoint) + path;
-        if (!secure(url)) return null;
+        if (!secure(url)) return unanswered;
+        int code = Read.NO_ANSWER;
         try {
             HttpResponse<String> resp = transport.client().send(request(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString());
-            int code = resp.statusCode();
+            code = resp.statusCode();
             if (code < 200 || code >= 300) {
                 log.fine("Couldn't read stats: the API answered " + code + ".");
-                return new ReadResult(code, null);
+                return new Read<>(code, retryAfterMs(resp), null);
             }
             String body = resp.body();
-            return new ReadResult(code, body == null || body.isBlank() ? null : Json.parse(body));
+            return new Read<>(code, 0, body == null || body.isBlank() ? null : Json.parse(body));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return null;
+            return unanswered;
         } catch (Exception e) {
             log.fine("Couldn't read stats: " + e);
-            return null;
+            return new Read<>(code, 0, null); // 2xx when only the body was unreadable
         }
     }
 
@@ -258,15 +282,14 @@ public class IngestHttpClient {
      * TTL window instead of refetching on every call.
      */
     public boolean fetchStat(String playerName, String statName) {
-        ReadResult r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
-        if (r == null) return false;
+        Read<Object> r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
         if (r.status() == 404 || r.status() == 403) {
             cacheStat(statKey(playerName, statName), new CachedStat(0, System.currentTimeMillis()));
             return false;
         }
-        if (r.json() == null) return false;
+        if (r.value() == null) return false;
         double value = 0;
-        for (Object entry : Json.list(Json.path(r.json(), "player"), "statistics")) {
+        for (Object entry : Json.list(Json.path(r.value(), "player"), "statistics")) {
             if (statName.equalsIgnoreCase(Json.str(entry, "name"))) {
                 value = Json.num(entry, "value", 0);
                 break;
@@ -283,11 +306,47 @@ public class IngestHttpClient {
      * in one request. Blocking — call off the main thread (ReadCache does).
      * Also warms the legacy per-stat cache fetchStat/getCachedStat read.
      */
-    public ReadPlayer fetchPlayer(String playerName) {
-        ReadResult r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
-        if (r == null || r.json() == null) return null;
-        Object node = Json.path(r.json(), "player");
-        if (node == null) return null;
+    public Read<ReadPlayer> fetchPlayer(String playerName) {
+        Read<Object> r = readApiGet("/api/v1/server/player/" + encodePath(playerName));
+        Object node = r.value() == null ? null : Json.path(r.value(), "player");
+        if (node == null) return r.with(null);
+        ReadPlayer player = readPlayer(node, null);
+        long now = System.currentTimeMillis();
+        for (ReadPlayer.Statistic s : player.statistics) {
+            cacheStat(statKey(playerName, s.name), new CachedStat(s.value, now));
+        }
+        return r.with(player);
+    }
+
+    /** Longest rank list put in a URL; past it, every rank is asked for instead. */
+    private static final int MAX_RANK_QUERY = 4_000;
+
+    /**
+     * Snapshots of up to 100 players in one request, by lower-cased name.
+     * Players the server doesn't know are missing from the map. Only the
+     * ranks of {@code rankStats} are fetched. Older servers answer 404 or
+     * 405. Blocking; off the main thread only.
+     *
+     * @param rankStats lower-cased; must not change during the call
+     */
+    public Read<Map<String, ReadPlayer>> fetchPlayers(Collection<String> names, Set<String> rankStats) {
+        StringBuilder query = new StringBuilder();
+        for (String name : names) query.append(query.isEmpty() ? "?name=" : "&name=").append(encodePath(name));
+        StringBuilder ranks = new StringBuilder();
+        for (String stat : rankStats) ranks.append("&rank=").append(encodePath(stat));
+        boolean all = ranks.length() > MAX_RANK_QUERY || rankStats.size() > 100;
+        Read<Object> r = readApiGet("/api/v1/server/player" + query + (all ? "&ranks=all" : ranks));
+        if (!(r.value() instanceof Map<?, ?> body) || !(body.get("players") instanceof List<?> list)) return r.with(null);
+        Map<String, ReadPlayer> players = new HashMap<>();
+        for (Object node : list) {
+            ReadPlayer player = readPlayer(node, all ? null : rankStats);
+            if (player.name != null) players.put(player.name.toLowerCase(Locale.ROOT), player);
+        }
+        return r.with(players);
+    }
+
+    /** @param rankStats the stats whose rank was asked for, lower-cased; null for all */
+    private static ReadPlayer readPlayer(Object node, Set<String> rankStats) {
         ReadPlayer player = new ReadPlayer();
         player.name = Json.str(node, "name");
         player.uuid = Json.str(node, "uuid");
@@ -295,25 +354,23 @@ public class IngestHttpClient {
         player.referrer = Json.str(node, "referrer");
         player.sessions = (long) Json.num(node, "sessions", 0);
         player.playSeconds = (long) Json.num(node, "playSeconds", 0);
-        long now = System.currentTimeMillis();
         for (Object entry : Json.list(node, "statistics")) {
             ReadPlayer.Statistic s = new ReadPlayer.Statistic();
             s.name = Json.str(entry, "name");
             s.value = Json.num(entry, "value", 0);
             s.rank = (int) Json.num(entry, "rank", 0);
-            if (s.name != null) {
-                player.statistics.add(s);
-                cacheStat(statKey(playerName, s.name), new CachedStat(s.value, now));
-            }
+            if (s.name == null) continue;
+            s.rankKnown = rankStats == null || rankStats.contains(s.name.toLowerCase(Locale.ROOT));
+            player.statistics.add(s);
         }
         return player;
     }
 
     /** Full leaderboard for one stat (latest value per player, best first). Blocking; off the main thread only. */
-    public ReadLeaderboard fetchLeaderboard(String statName, int limit) {
-        ReadResult r = readApiGet("/api/v1/server/leaderboard/" + encodePath(statName) + "?limit=" + Math.max(1, Math.min(100, limit)));
-        if (r == null || r.json() == null) return null;
-        Object root = r.json();
+    public Read<ReadLeaderboard> fetchLeaderboard(String statName, int limit) {
+        Read<Object> r = readApiGet("/api/v1/server/leaderboard/" + encodePath(statName) + "?limit=" + Math.max(1, Math.min(100, limit)));
+        if (r.value() == null) return r.with(null);
+        Object root = r.value();
         ReadLeaderboard board = new ReadLeaderboard();
         board.stat = Json.str(root, "stat");
         board.players = (int) Json.num(root, "players", 0);
@@ -326,6 +383,6 @@ public class IngestHttpClient {
             e.value = Json.num(entry, "value", 0);
             board.leaderboard.add(e);
         }
-        return board;
+        return r.with(board);
     }
 }
