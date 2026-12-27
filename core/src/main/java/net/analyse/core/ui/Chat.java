@@ -53,8 +53,6 @@ public final class Chat {
         );
     }
 
-    public static String help(String version) { return String.join("\n", helpLines(version)); }
-
     /**
      * The /analyse status block.
      *
