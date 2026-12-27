@@ -24,7 +24,7 @@ public class BungeePlayerListener implements Listener {
         var cfg = plugin.getAnalyseConfig();
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
-        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isNotifyOnJoin());
+        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin());
         if (notice != null && p.hasPermission("analyse.admin")) {
             AnalyseBungeePlugin.send(p, notice);
         }

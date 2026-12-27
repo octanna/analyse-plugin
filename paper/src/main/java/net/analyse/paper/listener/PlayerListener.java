@@ -32,7 +32,7 @@ public class PlayerListener implements Listener {
         plugin.getSessions().joined(pl, now);
 
         // update notification for ops (cheap checks first)
-        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isNotifyOnJoin());
+        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin());
         if (notice != null && player.hasPermission("analyse.admin")) {
             player.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
