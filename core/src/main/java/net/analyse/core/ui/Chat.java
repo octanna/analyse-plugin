@@ -105,6 +105,8 @@ public final class Chat {
     public static String reloaded() { return say(GREEN, "Config reloaded."); }
     public static String reloadFailed() { return say(RED, "Couldn't reload. Check the console."); }
 
+    public static String eventNotRecorded() { return say(RED, "Event not recorded. Check the console."); }
+
     public static String eventRecorded(String name, Double value, String player) {
         String amount = value == null || !Double.isFinite(value) ? ""
                 : GREY + " (" + BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() + ")";

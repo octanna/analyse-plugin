@@ -21,7 +21,6 @@ import net.md_5.bungee.api.plugin.Plugin;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /**
@@ -68,12 +67,9 @@ public class AnalyseBungeePlugin extends Plugin {
         getProxy().getPluginManager().registerCommand(this, new AnalyseCommand(this));
 
 
-        if (config.isUpdateCheckEnabled()) {
-            long hours = config.getUpdateCheckPeriodHours();
-            dispatcher.scheduleBackground(() -> {
-                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
-            }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
-        }
+        dispatcher.scheduleUpdateChecks(hours -> {
+            if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
+        });
 
         log.info("Enabled");
         dispatcher.log().fine("Server ID: " + serverId);

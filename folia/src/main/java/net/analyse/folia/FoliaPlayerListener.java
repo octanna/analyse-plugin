@@ -25,7 +25,7 @@ public class FoliaPlayerListener implements Listener {
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
         var uc = plugin.updateCheckerIfLoaded();
-        if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
+        if (uc != null && uc.isUpdateAvailable() && cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
             p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.latestRelease().version())));
         }
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost()), cfg.getDefaultReferrer(), !p.hasPlayedBefore());

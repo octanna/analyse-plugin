@@ -33,7 +33,7 @@ public class PlayerListener implements Listener {
 
         // update notification for ops (cheap checks first)
         var uc = plugin.updateCheckerIfLoaded();
-        if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && player.hasPermission("analyse.admin")) {
+        if (uc != null && uc.isUpdateAvailable() && cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && player.hasPermission("analyse.admin")) {
             var r = uc.latestRelease();
             player.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(r.version())));
         }

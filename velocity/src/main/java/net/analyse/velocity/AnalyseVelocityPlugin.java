@@ -24,7 +24,6 @@ import net.analyse.core.util.ServerIds;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.analyse.core.update.UpdateChecker;
 import net.analyse.core.ui.Chat;
@@ -71,12 +70,9 @@ public class AnalyseVelocityPlugin {
             }
 
 
-            if (config.isUpdateCheckEnabled()) {
-                long hours = config.getUpdateCheckPeriodHours();
-                dispatcher.scheduleBackground(() -> {
-                    if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
-                }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
-            }
+            dispatcher.scheduleUpdateChecks(hours -> {
+                if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
+            });
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
             log.info("Enabled");
@@ -94,7 +90,7 @@ public class AnalyseVelocityPlugin {
         var pl = toPlayer(p);
         sessions.joined(pl, now);
         var uc = updateChecker;
-        if (uc != null && uc.isUpdateAvailable() && config.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
+        if (uc != null && uc.isUpdateAvailable() && config.isUpdateCheckEnabled() && config.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
             p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.latestRelease().version())));
         }
         // Velocity doesn't know hasPlayedBefore; the backend can enrich.
@@ -301,7 +297,10 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.consoleEventUsage()));
                     return;
                 }
-                plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
+                if (!plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null))) {
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventNotRecorded()));
+                    return;
+                }
                 plugin.flushSoon();
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventRecorded(eventName, value, target.getUsername())));
             } else if (sub.equals("reload")) {
