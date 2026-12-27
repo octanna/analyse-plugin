@@ -28,6 +28,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -95,6 +96,12 @@ public final class Dispatcher {
     private ScheduledFuture<?> periodic;
     private int periodicSeconds;
     private boolean heartbeatStarted;
+    private IntConsumer updateCheck;
+    private ScheduledFuture<?> updateChecks;
+    /** Period of the scheduled update checks, 0 while there are none. */
+    private int updateCheckHours;
+    /** Wait before the first update check; shortened in tests. */
+    long updateCheckDelayMs = 5_000;
 
     // ── Flush-thread state (only touched on exec) ──
     private Pending pending;
@@ -171,6 +178,7 @@ public final class Dispatcher {
             periodic = null;
             start();
         }
+        applyUpdateChecks();
         if (reload) {
             runOnFlushThread(() -> {
                 failures = 0;
@@ -312,18 +320,31 @@ public final class Dispatcher {
         return transport.worker();
     }
 
-    /** Runs {@code task} on the worker pool every {@code period}, first after {@code initialDelay}. */
-    public void scheduleBackground(Runnable task, long initialDelay, long period, TimeUnit unit) {
-        if (stopped) return;
-        Runnable submit = () -> {
+    /**
+     * Runs {@code check} on the worker pool while update checks are on, giving
+     * it the period in hours. {@link #configure} starts, stops and re-times it.
+     */
+    public synchronized void scheduleUpdateChecks(IntConsumer check) {
+        this.updateCheck = check;
+        applyUpdateChecks();
+    }
+
+    private synchronized void applyUpdateChecks() {
+        if (updateCheck == null || stopped) return;
+        int hours = config.isUpdateCheckEnabled() ? config.getUpdateCheckPeriodHours() : 0;
+        if (hours == updateCheckHours) return;
+        if (updateChecks != null) updateChecks.cancel(false);
+        updateChecks = null;
+        updateCheckHours = hours;
+        if (hours == 0) return;
+        IntConsumer check = updateCheck;
+        updateChecks = exec.scheduleWithFixedDelay(() -> {
             try {
-                transport.worker().execute(task);
+                transport.worker().execute(() -> check.accept(hours));
             } catch (RejectedExecutionException ignored) {
                 // worker busy or shutting down: the next period retries
             }
-        };
-        if (period > 0) exec.scheduleWithFixedDelay(submit, initialDelay, period, unit);
-        else exec.schedule(submit, initialDelay, unit);
+        }, updateCheckDelayMs, TimeUnit.HOURS.toMillis(hours), TimeUnit.MILLISECONDS);
     }
 
     public Transport transport() { return transport; }
