@@ -4,7 +4,9 @@ import com.sun.net.httpserver.HttpServer;
 import net.analyse.core.http.Transport;
 import net.analyse.core.json.Json;
 import net.analyse.core.model.AnalyseConfig;
+import net.analyse.core.model.CustomEvent;
 import net.analyse.core.model.IngestEvent;
+import net.analyse.core.model.PlayerJoinEvent;
 import net.analyse.core.model.StatEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -313,11 +315,161 @@ class DispatcherTest {
         AnalyseConfig cfg = config("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1/ingest");
         cfg.setMaxBatchSize(100);
         d.configure(cfg);
-        for (int i = 0; i < 350; i++) d.offer(stat(i));
+        for (int i = 0; i < 350; i++) d.offer(new CustomEvent(new IngestEvent.Player("u" + i, "p" + i), "buy", 1.0, null));
         d.tick();
         assertEquals(4, requests.size());
         assertEquals(100, Json.list(requests.get(0).json(), "events").size());
         assertEquals(50, Json.list(requests.get(3).json(), "events").size());
+    }
+
+    @Test
+    void aStatsBacklogDrainsInBiggerBatchesUnlessTheOwnerLoweredTheLimit() {
+        for (int i = 0; i < 2_500; i++) d.offer(stat(i));
+        d.tick();
+        assertEquals(List.of(1_000, 1_000, 500), sizes());
+
+        requests.clear();
+        for (int i = 0; i < 300; i++) d.offer(stat(i));
+        join("a");
+        d.tick();
+        assertEquals(List.of(100, 201), sizes(), "a batch with a join keeps the normal size");
+
+        requests.clear();
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setMaxBatchSize(50);
+        d.configure(cfg);
+        for (int i = 0; i < 120; i++) d.offer(stat(i));
+        assertDoesNotThrow(() -> d.submitTick().get());
+        assertEquals(List.of(50, 50, 20), sizes());
+    }
+
+    @Test
+    void joinsAndQuitsSurviveAnOutageThatFillsTheQueue() {
+        for (int i = 0; i < 300; i++) join("p" + i);
+        d.tick();
+        d.tick();
+        requests.clear();
+        mode = "503";
+        d.offer(stat(0));
+        d.tick(); // held for the whole outage
+        for (int i = 0; i < Dispatcher.QUEUE_CAPACITY; i++) d.offer(stat(i));
+        for (int i = 0; i < 300; i++) {
+            assertTrue(quit("p" + i));
+            join("p" + i);
+        }
+        for (int i = 0; i < 500; i++) d.offer(stat(i));
+        assertEquals(Dispatcher.QUEUE_CAPACITY, d.queue().size());
+        assertEquals(1_100, d.queue().droppedCount());
+
+        requests.clear();
+        mode = "202";
+        now.addAndGet(120_000);
+        for (int i = 0; i < 12; i++) d.tick();
+        assertEquals(0, d.queue().size());
+        assertEquals(300, count("player_quit"));
+        assertEquals(300, count("player_join"));
+        assertEquals(1 + Dispatcher.QUEUE_CAPACITY - 600, count("stat"));
+        assertQuitsAndJoinsAlternate();
+    }
+
+    /** The held batch keeps its id and events, whatever is queued or reloaded behind it. */
+    @Test
+    void aHeldStatsBatchIsSentAgainUnchanged() {
+        mode = "503";
+        for (int i = 0; i < 700; i++) d.offer(stat(i));
+        d.tick();
+        join("late");
+        for (int i = 0; i < 700; i++) d.offer(stat(i));
+        AnalyseConfig cfg = config(d.config().getEndpoint());
+        cfg.setApiKey("anl_new");
+        d.configure(cfg);
+        mode = "202";
+        assertDoesNotThrow(() -> d.submitTick().get());
+        assertEquals(700, sizes().get(0));
+        assertEquals(requests.get(0).json(), requests.get(1).json());
+        assertEquals(1, count("player_join"));
+        assertEquals(700 + 700 + 700, count("stat"), "the held batch twice, the rest once");
+    }
+
+    @Test
+    void shutdownSendsJoinsAndQuitsBeforeAFullQueueOfStats() {
+        for (int i = 0; i < 1_500; i++) sessions.joined(new IngestEvent.Player("p" + i, "p" + i), 0);
+        for (int i = 0; i < Dispatcher.QUEUE_CAPACITY; i++) d.offer(stat(i));
+        join("new");
+        for (int i = 0; i < 1_500; i++) quit("p" + i);
+        quit("new");
+        d.shutdown(3_000);
+        assertEquals(1_501, count("player_quit"), "more than ten batches of them");
+        assertEquals(1, count("player_join"));
+        List<Integer> lists = new java.util.ArrayList<>();
+        for (int i = 0; i < requests.size(); i++) {
+            Object json = requests.get(i).json();
+            boolean session = Json.list(json, "events").stream().anyMatch(e -> Json.str(e, "type").startsWith("player_"));
+            assertEquals(i < 16, session, "request " + i);
+            if (session) assertEquals(100, Json.list(json, "events").size());
+            if (Json.path(json, "online") != null) lists.add(i);
+        }
+        assertEquals(List.of(15), lists, "once, with the last quit");
+        assertEquals(List.of(), Json.list(requests.get(15).json(), "online"));
+        assertTrue(count("stat") > 8_000);
+    }
+
+    /** Stopping in the middle of a stats backlog: only the request already on its way goes ahead of the quits. */
+    @Test
+    void shutdownDoesNotWaitForABacklogBeingSent() throws Exception {
+        java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(1);
+        onRequest = () -> {
+            busy.countDown();
+            try { Thread.sleep(200); } catch (InterruptedException ignored) { }
+        };
+        sessions.joined(new IngestEvent.Player("p", "p"), 0);
+        for (int i = 0; i < 5_000; i++) d.offer(stat(i));
+        d.submitTick();
+        assertTrue(busy.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        quit("p");
+        d.shutdown(3_000);
+        assertEquals("player_quit", Json.str(Json.list(requests.get(1).json(), "events").get(0), "type"));
+    }
+
+    @Test
+    void shutdownTriesOnceWhileTheSiteIsDown() {
+        mode = "503";
+        for (int i = 0; i < 300; i++) sessions.joined(new IngestEvent.Player("p" + i, "p" + i), 0);
+        for (int i = 0; i < 300; i++) quit("p" + i);
+        d.shutdown(3_000);
+        assertEquals(1, requests.size());
+    }
+
+    private void join(String uuid) {
+        IngestEvent.Player p = new IngestEvent.Player(uuid, uuid);
+        sessions.joined(p, 0);
+        d.offer(PlayerJoinEvent.fromHost(p, "play.test", "", false));
+    }
+
+    private boolean quit(String uuid) {
+        return d.quit(uuid, () -> null, "quit");
+    }
+
+    private List<Integer> sizes() {
+        return requests.stream().map(r -> Json.list(r.json(), "events").size()).toList();
+    }
+
+    private long count(String type) {
+        return requests.stream().flatMap(r -> Json.list(r.json(), "events").stream())
+                .filter(e -> type.equals(Json.str(e, "type"))).count();
+    }
+
+    /** Everyone was online: each player's events must be a quit, then the join that followed it. */
+    private void assertQuitsAndJoinsAlternate() {
+        java.util.Set<String> left = new java.util.HashSet<>();
+        for (Req r : requests) {
+            for (Object e : Json.list(r.json(), "events")) {
+                String uuid = Json.str(Json.path(e, "player"), "uuid");
+                if ("player_quit".equals(Json.str(e, "type"))) assertTrue(left.add(uuid), uuid);
+                if ("player_join".equals(Json.str(e, "type"))) assertTrue(left.remove(uuid), uuid);
+            }
+        }
+        assertEquals(java.util.Set.of(), left);
     }
 
     @Test

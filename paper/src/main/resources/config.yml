@@ -5,7 +5,7 @@ api-key: ""
 endpoint: "https://useanalyse.com/api/v1/ingest"
 # How often to send data, in seconds. Joins and quits are sent right away.
 batch-interval-seconds: 10
-# Most events to send at once
+# Most events to send at once. Stats can go 1,000 at a time, unless this is below 100.
 max-batch-size: 100
 # Set to DEBUG to see why data isn't sending, then run /analyse reload
 log-level: "INFO"
