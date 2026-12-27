@@ -2,7 +2,7 @@ package net.analyse.paper.listener;
 
 import net.analyse.core.model.IngestEvent;
 import net.analyse.core.model.PlayerJoinEvent;
-import net.analyse.core.ui.Chat;
+import net.analyse.core.update.UpdateCommand;
 import net.analyse.core.util.Referrers;
 import net.analyse.paper.AnalysePaperPlugin;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -32,10 +32,9 @@ public class PlayerListener implements Listener {
         plugin.getSessions().joined(pl, now);
 
         // update notification for ops (cheap checks first)
-        var uc = plugin.updateCheckerIfLoaded();
-        if (uc != null && uc.isUpdateAvailable() && cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && player.hasPermission("analyse.admin")) {
-            var r = uc.latestRelease();
-            player.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(r.version())));
+        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin());
+        if (notice != null && player.hasPermission("analyse.admin")) {
+            player.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
 
         PlayerJoinEvent ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(player.getVirtualHost()), cfg.getDefaultReferrer(), !player.hasPlayedBefore());

@@ -24,8 +24,6 @@ public class BatchEnvelope {
      */
     public List<String> online;
 
-    public BatchEnvelope() {}
-
     public BatchEnvelope(String batchId, String serverId, List<IngestEvent> events, String pluginVersion, String pluginType) {
         this.batchId = batchId;
         this.serverId = serverId;

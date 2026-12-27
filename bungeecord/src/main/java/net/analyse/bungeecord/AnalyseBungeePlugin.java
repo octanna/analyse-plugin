@@ -166,8 +166,6 @@ public class AnalyseBungeePlugin extends Plugin {
     public IngestHttpClient getHttpClient() { return dispatcher == null ? null : dispatcher.http(); }
     public Dispatcher getDispatcher() { return dispatcher; }
     public Sessions getSessions() { return sessions; }
-    public String getServerId() { return serverId; }
-    public String getPluginType() { return pluginType; }
     public String getPluginVersion() { return pluginVersion; }
 
     /** Built on first use (the first check or a command), so enable doesn't load it. */

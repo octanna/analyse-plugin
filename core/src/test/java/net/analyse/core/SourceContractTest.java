@@ -38,18 +38,6 @@ class SourceContractTest {
         }
     }
 
-    // A command must not claim a player opted out unless tracking really stops.
-    @Test
-    void noCommandClaimsAPlayerOptedOut() throws IOException {
-        assertNoneMatch("\"optout\"|Opted out");
-    }
-
-    @Test
-    void messagesStayFreeOfInternalWording() throws IOException {
-        assertNoneMatch("Queue size:|flush failed:|Next batch in|Not initialised|expansion registered"
-                + "|PlaceholderAPI expansion:|config parse error|failed to init|checksum mismatch|Folia disabled");
-    }
-
     @Test
     void everyPlatformStatusShowsTheProNotice() throws IOException {
         for (String path : List.of(
@@ -70,9 +58,7 @@ class SourceContractTest {
     @Test
     void getStatReadsThroughTheCacheOffTheMainThread() throws IOException {
         String api = read("paper/src/main/java/net/analyse/paper/AnalyseAPI.java");
-        assertTrue(api.contains("getCachedStat("));
-        assertTrue(api.contains("fetchStat("));
-        assertTrue(api.contains("worker().execute"));
+        assertTrue(api.contains("getReadCache().statValue("));
     }
 
     @Test

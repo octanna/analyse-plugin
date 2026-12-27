@@ -1,7 +1,7 @@
 package net.analyse.folia;
 
 import net.analyse.core.model.PlayerJoinEvent;
-import net.analyse.core.ui.Chat;
+import net.analyse.core.update.UpdateCommand;
 import net.analyse.core.util.Referrers;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.entity.Player;
@@ -24,9 +24,9 @@ public class FoliaPlayerListener implements Listener {
         var cfg = plugin.getAnalyseConfig();
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
-        var uc = plugin.updateCheckerIfLoaded();
-        if (uc != null && uc.isUpdateAvailable() && cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
-            p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.latestRelease().version())));
+        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isUpdateCheckEnabled() && cfg.isNotifyOnJoin());
+        if (notice != null && p.hasPermission("analyse.admin")) {
+            p.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost()), cfg.getDefaultReferrer(), !p.hasPlayedBefore());
         ev.occurredAtMs = now;
