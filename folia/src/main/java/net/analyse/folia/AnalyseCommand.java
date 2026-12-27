@@ -56,7 +56,7 @@ public class AnalyseCommand implements BasicCommand {
             }
             case "reload" -> {
                 if (!sender.hasPermission("analyse.admin")) { sender.sendMessage(MM.deserialize(Chat.denied())); return; }
-                plugin.reloadConfig();
+                plugin.reloadAnalyseConfig();
                 sender.sendMessage(MM.deserialize(Chat.reloaded()));
             }
             case "link" -> {

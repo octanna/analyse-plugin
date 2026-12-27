@@ -1,7 +1,7 @@
 package net.analyse.bungeecord;
 
 import net.analyse.core.model.PlayerJoinEvent;
-import net.analyse.core.ui.Chat;
+import net.analyse.core.update.UpdateCommand;
 import net.analyse.core.util.Referrers;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.event.PlayerDisconnectEvent;
@@ -24,10 +24,9 @@ public class BungeePlayerListener implements Listener {
         var cfg = plugin.getAnalyseConfig();
         var pl = plugin.toPlayer(p);
         plugin.getSessions().joined(pl, now);
-        var uc = plugin.updateCheckerIfLoaded();
-        if (uc != null && uc.isUpdateAvailable() && cfg.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
-            var r = uc.latestRelease();
-            AnalyseBungeePlugin.send(p, Chat.updateAvailable(r.version()));
+        var notice = UpdateCommand.joinNotice(plugin.updateCheckerIfLoaded(), cfg.isNotifyOnJoin());
+        if (notice != null && p.hasPermission("analyse.admin")) {
+            AnalyseBungeePlugin.send(p, notice);
         }
         // BungeeCord doesn't know hasPlayedBefore; the backend can enrich.
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getPendingConnection().getVirtualHost()), cfg.getDefaultReferrer(), false);

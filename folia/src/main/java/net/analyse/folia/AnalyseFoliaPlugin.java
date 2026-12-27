@@ -108,12 +108,6 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
         }
     }
 
-    @Override
-    public void reloadConfig() {
-        super.reloadConfig();
-        reloadAnalyseConfig();
-    }
-
     /** Re-reads config.yml and applies it. Queued events are kept. */
     public void reloadAnalyseConfig() {
         config = readConfig();

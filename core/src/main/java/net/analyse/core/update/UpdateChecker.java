@@ -330,8 +330,6 @@ public class UpdateChecker {
         }
     }
 
-    public Instant lastCheckedAt() { return lastChecked; }
     public boolean checkFailed() { return checkFailed; }
     public String currentVersion() { return currentVersion; }
-    public String platform() { return platform; }
 }

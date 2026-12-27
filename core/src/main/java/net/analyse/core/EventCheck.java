@@ -12,8 +12,8 @@ import java.util.logging.Logger;
 
 /**
  * The ingest API's limits (app/api/v1/ingest/route.ts) for the values other
- * plugins and commands supply. The server rejects the whole batch for one bad
- * value, so it is dropped here, on the caller's thread.
+ * plugins and commands supply. The server silently skips invalid events, so
+ * they are dropped here with a warning, on the caller's thread.
  */
 final class EventCheck {
     private static final int MAX_NAME = 128;

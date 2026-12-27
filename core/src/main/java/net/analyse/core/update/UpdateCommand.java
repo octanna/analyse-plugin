@@ -22,6 +22,13 @@ public final class UpdateCommand {
         return r == null ? "" : Chat.versionCurrent();
     }
 
+    /** The update notice for a joining admin, or null when there is nothing to say. */
+    public static String joinNotice(UpdateChecker uc, boolean notify) {
+        if (uc == null || !uc.isUpdateAvailable() || !notify) return null;
+        UpdateChecker.ReleaseInfo r = uc.latestRelease();
+        return r == null ? null : Chat.updateAvailable(r.version());
+    }
+
     public static void run(UpdateChecker uc, Path target, Consumer<String> send) {
         boolean has = uc.checkForUpdates();
         UpdateChecker.ReleaseInfo r = uc.latestRelease();
