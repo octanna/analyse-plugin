@@ -36,7 +36,7 @@ public class AnalyseBungeePlugin extends Plugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "bungeecord";
-    private String pluginVersion = "0.3.4";
+    private String pluginVersion = "0.3.5";
     private volatile UpdateChecker updateChecker;
     private Logger log;
 

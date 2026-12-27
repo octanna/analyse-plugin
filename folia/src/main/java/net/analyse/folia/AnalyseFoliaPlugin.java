@@ -35,7 +35,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
     private Dispatcher dispatcher;
     private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.4";
+    private String pluginVersion = "0.3.5";
     private Logger log;
 
     @Override
