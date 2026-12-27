@@ -1,5 +1,5 @@
 name: "Analyse"
-version: "0.3.3"
+version: "0.3.4"
 main: "net.analyse.paper.AnalysePaperPlugin"
 api-version: "1.21"
 author: "Analyse"

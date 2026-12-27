@@ -123,7 +123,10 @@ public class AnalyseCommand implements BasicCommand {
                     target = found != null ? found : plugin.getServer().getPlayer(playerName);
                     if (target == null) { sender.sendMessage(MM.deserialize(Chat.playerNotFound(playerName))); return; }
                 } else if (sender instanceof org.bukkit.entity.Player p) { target = p; } else { sender.sendMessage(MM.deserialize(Chat.consoleEventUsage())); return; }
-                plugin.offer(new net.analyse.core.model.CustomEvent(plugin.toPlayer(target), eventName, value, null));
+                if (!plugin.getDispatcher().offer(new net.analyse.core.model.CustomEvent(plugin.toPlayer(target), eventName, value, null))) {
+                    sender.sendMessage(MM.deserialize(Chat.eventNotRecorded()));
+                    return;
+                }
                 plugin.flushSoon();
                 sender.sendMessage(MM.deserialize(Chat.eventRecorded(eventName, value, target.getName())));
             }

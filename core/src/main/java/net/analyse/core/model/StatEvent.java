@@ -7,8 +7,6 @@ public class StatEvent extends IngestEvent {
 
     public Double value;
 
-    public StatEvent() {}
-
     public StatEvent(Player player, String statName, double value) {
         this.player = player;
         this.statName = statName;

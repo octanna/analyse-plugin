@@ -5,8 +5,6 @@ import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
-import com.velocitypowered.api.event.player.ServerConnectedEvent;
-import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
@@ -24,13 +22,13 @@ import net.analyse.core.util.ServerIds;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import net.analyse.core.update.UpdateChecker;
+import net.analyse.core.update.UpdateCommand;
 import net.analyse.core.ui.Chat;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
-@Plugin(id = "analyse", name = "Analyse", version = "0.3.3",
+@Plugin(id = "analyse", name = "Analyse", version = "0.3.4",
         description = "Player analytics for Velocity proxies. Tracks sessions without opening ports.",
         authors = {"Analyse"}, url = "https://useanalyse.com")
 public class AnalyseVelocityPlugin {
@@ -43,7 +41,7 @@ public class AnalyseVelocityPlugin {
     private String serverId;
     private final Sessions sessions = new Sessions();
     private String pluginType = "velocity";
-    private String pluginVersion = "0.3.3";
+    private String pluginVersion = "0.3.4";
     private volatile UpdateChecker updateChecker;
 
     @Inject
@@ -71,12 +69,9 @@ public class AnalyseVelocityPlugin {
             }
 
 
-            if (config.isUpdateCheckEnabled()) {
-                long hours = config.getUpdateCheckPeriodHours();
-                dispatcher.scheduleBackground(() -> {
-                    if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
-                }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
-            }
+            dispatcher.scheduleUpdateChecks(hours -> {
+                if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
+            });
 
             proxy.getCommandManager().register("analyse", new AnalyseCommand(this));
             log.info("Enabled");
@@ -93,9 +88,9 @@ public class AnalyseVelocityPlugin {
         long now = System.currentTimeMillis();
         var pl = toPlayer(p);
         sessions.joined(pl, now);
-        var uc = updateChecker;
-        if (uc != null && uc.isUpdateAvailable() && config.isNotifyOnJoin() && uc.latestRelease() != null && p.hasPermission("analyse.admin")) {
-            p.sendMessage(MiniMessage.miniMessage().deserialize(Chat.updateAvailable(uc.latestRelease().version())));
+        var notice = UpdateCommand.joinNotice(updateChecker, config.isUpdateCheckEnabled() && config.isNotifyOnJoin());
+        if (notice != null && p.hasPermission("analyse.admin")) {
+            p.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
         // Velocity doesn't know hasPlayedBefore; the backend can enrich.
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost().orElse(null)), config.getDefaultReferrer(), false);
@@ -301,7 +296,10 @@ public class AnalyseVelocityPlugin {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.consoleEventUsage()));
                     return;
                 }
-                plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
+                if (!plugin.dispatcher.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null))) {
+                    src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventNotRecorded()));
+                    return;
+                }
                 plugin.flushSoon();
                 src.sendMessage(MiniMessage.miniMessage().deserialize(Chat.eventRecorded(eventName, value, target.getUsername())));
             } else if (sub.equals("reload")) {

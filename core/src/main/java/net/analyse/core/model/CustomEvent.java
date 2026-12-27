@@ -15,8 +15,6 @@ public class CustomEvent extends IngestEvent {
 
     public Map<String, Object> props;
 
-    public CustomEvent() {}
-
     public CustomEvent(Player player, String eventName, Double value, Map<String, Object> props) {
         this.player = player;
         this.eventName = eventName;

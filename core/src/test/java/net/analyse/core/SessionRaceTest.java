@@ -67,7 +67,7 @@ class SessionRaceTest {
         d.configure(cfg);
 
         int threads = 8, playersPerThread = 6, rounds = 150;
-        AtomicInteger joins = new AtomicInteger(), quitsWon = new AtomicInteger(), quitsLost = new AtomicInteger();
+        AtomicInteger joins = new AtomicInteger();
         AtomicBoolean done = new AtomicBoolean();
         List<Throwable> failures = new CopyOnWriteArrayList<>();
         ExecutorService helpers = Executors.newFixedThreadPool(threads);
@@ -96,8 +96,6 @@ class SessionRaceTest {
                         boolean mine = d.quit(uuid, () -> pl, "quit");
                         boolean theirs = other.get();
                         assertNotEquals(mine, theirs, "exactly one caller closes the session");
-                        quitsWon.incrementAndGet();
-                        quitsLost.incrementAndGet();
                     }
                 } catch (Throwable e) {
                     failures.add(e);
@@ -151,7 +149,6 @@ class SessionRaceTest {
         int expected = threads * rounds;
         assertEquals(expected, joins.get());
         assertEquals(expected, joinEvents);
-        assertEquals(expected, quitsWon.get());
         assertEquals(expected, quitEvents, "one quit per session, never two");
         assertEquals(0, duplicateClosed, "no quit arrived for a session the server had already closed");
         assertEquals(0, reconciled, "online[] never dropped a player whose quit was still unsent");

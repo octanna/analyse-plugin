@@ -40,7 +40,6 @@ public final class AnalyseConfigLoader {
         if (map.containsKey("send-ip-for-country")) cfg.setSendIpForCountry(toBool(map.get("send-ip-for-country"), true));
         if (map.containsKey("send-hashed-ip")) cfg.setSendHashedIp(toBool(map.get("send-hashed-ip"), true));
         if (map.containsKey("default-referrer")) cfg.setDefaultReferrer(text(map.get("default-referrer")));
-        // update checker (GitHub Releases)
         Object uc = map.get("update-check");
         if (uc instanceof Map<?, ?> m) {
             if (m.containsKey("enabled")) cfg.setUpdateCheckEnabled(toBool(m.get("enabled"), true));

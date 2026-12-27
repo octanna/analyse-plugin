@@ -36,6 +36,7 @@ public final class ConfigFile {
         List<String> lines = Files.exists(file)
                 ? new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8))
                 : new ArrayList<>();
+        if (!lines.isEmpty() && lines.get(0).startsWith("\uFEFF")) lines.set(0, lines.get(0).substring(1));
         Pattern keyLine = Pattern.compile("^([\"']?)" + Pattern.quote(key) + "\\1\\s*:(\\s.*)?$");
         String line = key + ": \"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         boolean found = false;

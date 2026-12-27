@@ -7,27 +7,6 @@ import java.util.Locale;
 public final class Referrers {
     private Referrers() {}
 
-    /**
-     * The join hostname, normalised (lowercase, no port, no trailing dot, no
-     * Forge/legacy-forwarding suffix). Falls back to the configured default
-     * referrer when the host is missing or a bare IP.
-     */
-    public static String pick(InetSocketAddress virtualHost, String defaultReferrer) {
-        String host = normalise(virtualHost == null ? null : virtualHost.getHostString());
-        if (host != null) return host;
-        return defaultReferrer == null || defaultReferrer.isBlank() ? null : defaultReferrer.trim();
-    }
-
-    /**
-     * Why no channel could be named for this join: "ip" (player joined by IP
-     * address), "localhost" (internal or proxied connection) or "missing" (no
-     * address available). Null when a hostname or default referrer was used.
-     */
-    public static String unknownReason(InetSocketAddress virtualHost, String defaultReferrer) {
-        if (pick(virtualHost, defaultReferrer) != null) return null;
-        return reasonFor(virtualHost == null ? null : virtualHost.getHostString());
-    }
-
     /** The raw host string of a virtual host address, without resolving it. Null-safe. */
     public static String hostOf(InetSocketAddress virtualHost) {
         return virtualHost == null ? null : virtualHost.getHostString();

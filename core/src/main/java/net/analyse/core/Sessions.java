@@ -4,7 +4,6 @@ import net.analyse.core.model.IngestEvent;
 import net.analyse.core.model.PlayerQuitEvent;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -126,11 +125,6 @@ public final class Sessions {
      */
     List<String> snapshot() {
         return new ArrayList<>(online.keySet());
-    }
-
-    /** Live view of tracked UUIDs. */
-    public Collection<String> uuids() {
-        return online.keySet();
     }
 
     public int size() {

@@ -93,6 +93,16 @@ class ConfigFileTest {
         }
     }
 
+    @Test
+    void aByteOrderMarkDoesNotHideTheFirstSetting() throws Exception {
+        Path f = dir.resolve("config.yml");
+        Files.writeString(f, "\uFEFFapi-key: k1\nendpoint: https://x.test\n");
+        assertEquals("k1", load(f).getApiKey());
+
+        ConfigFile.set(f, "api-key", "k2");
+        assertEquals("api-key: \"k2\"\nendpoint: https://x.test\n", Files.readString(f).replace("\r\n", "\n"));
+    }
+
     /** A failed save has to reach the command, or it would claim the key was saved. */
     @Test
     void failuresAreThrown() throws Exception {

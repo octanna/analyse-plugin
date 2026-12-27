@@ -23,7 +23,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Collection;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /**
@@ -45,7 +44,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     private volatile ReadCache readCache;
     private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.3";
+    private String pluginVersion = "0.3.4";
 
     @Override
     public void onEnable() {
@@ -95,12 +94,9 @@ public class AnalysePaperPlugin extends JavaPlugin {
             public Collection<String> suggest(CommandSourceStack source, String[] args) { return command().suggest(source, args); }
         });
 
-        if (config.isUpdateCheckEnabled()) {
-            long hours = config.getUpdateCheckPeriodHours();
-            dispatcher.scheduleBackground(() -> {
-                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
-            }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
-        }
+        dispatcher.scheduleUpdateChecks(hours -> {
+            if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
+        });
 
         ready = this;
         log.info("Enabled");

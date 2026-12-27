@@ -48,9 +48,6 @@ public final class AnalyseAPI {
         p.flushSoon();
     }
 
-    /** How long a fetched stat stays fresh before the next call refreshes it in the background. */
-    private static final long STAT_CACHE_TTL_MS = 30_000;
-
     /**
      * Latest value of a stat for a player, for PlaceholderAPI and leaderboards.
      *
@@ -63,45 +60,27 @@ public final class AnalyseAPI {
     public static double getStat(Player player, String name) {
         var p = AnalysePaperPlugin.ready();
         if (p == null || player == null || name == null) return 0;
-        var cache = p.getReadCache();
-        if (cache != null) return cache.statValue(player.getName(), name);
-        var http = p.getHttpClient();
-        if (http == null) return 0;
-        String playerName = player.getName();
-        Double cached = http.getCachedStat(playerName, name);
-        if (http.isStatStale(playerName, name, STAT_CACHE_TTL_MS)) {
-            // Fire-and-forget refresh on the worker pool; the stale (or
-            // zero) value above is what this call returns.
-            try {
-                p.getDispatcher().worker().execute(() -> http.fetchStat(playerName, name));
-            } catch (Exception ignored) {
-                // Worker busy or plugin shutting down: the next call retries.
-            }
-        }
-        return cached != null ? cached : 0;
+        return p.getReadCache().statValue(player.getName(), name);
     }
 
     /** Rank (1-based) of a player's latest stat value; 0 when unknown or unranked. Cached like {@link #getStat}. */
     public static int getStatRank(Player player, String name) {
         var p = AnalysePaperPlugin.ready();
         if (p == null || player == null || name == null) return 0;
-        var cache = p.getReadCache();
-        return cache == null ? 0 : cache.statRank(player.getName(), name);
+        return p.getReadCache().statRank(player.getName(), name);
     }
 
     /** Total playtime in seconds (closed sessions plus the online one); 0 when unknown. Cached like {@link #getStat}. */
     public static long getPlaySeconds(Player player) {
         var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return 0;
-        var cache = p.getReadCache();
-        return cache == null ? 0 : cache.playSeconds(player.getName());
+        return p.getReadCache().playSeconds(player.getName());
     }
 
     /** Session count; 0 when unknown. Cached like {@link #getStat}. */
     public static long getSessions(Player player) {
         var p = AnalysePaperPlugin.ready();
         if (p == null || player == null) return 0;
-        var cache = p.getReadCache();
-        return cache == null ? 0 : cache.sessions(player.getName());
+        return p.getReadCache().sessions(player.getName());
     }
 }

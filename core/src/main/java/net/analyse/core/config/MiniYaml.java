@@ -28,6 +28,8 @@ public final class MiniYaml {
         int pendingIndent = -1;
         Map<String, Object> pendingParent = null;
 
+        // Some Windows editors start a UTF-8 file with a byte-order mark.
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
         String[] lines = text.split("\r?\n", -1);
         for (String rawLine : lines) {
             String line = stripComment(rawLine);

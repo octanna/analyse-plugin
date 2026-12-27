@@ -4,7 +4,6 @@ import net.analyse.core.model.AnalyseConfig;
 import net.analyse.core.model.CustomEvent;
 import net.analyse.core.model.IngestEvent;
 import net.analyse.core.model.StatEvent;
-import net.analyse.core.ui.Chat;
 import net.analyse.core.util.Caches;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -126,10 +125,5 @@ class PreBetaTest {
         Map<String, Long> map = new HashMap<>(Map.of("a", 3L, "b", 1L, "c", 2L));
         Caches.trim(map, 2, v -> v);
         assertEquals(Map.of("a", 3L, "c", 2L), map);
-    }
-
-    @Test
-    void helpListsReferrer() {
-        assertTrue(Chat.help("1").contains("/analyse referrer"));
     }
 }
