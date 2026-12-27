@@ -48,6 +48,12 @@ public final class AnalyseExpansion extends PlaceholderExpansion {
         return version;
     }
 
+    /** Registered by the plugin itself, so it must survive {@code /papi reload}. */
+    @Override
+    public boolean persist() {
+        return true;
+    }
+
     @Override
     public String onPlaceholderRequest(Player player, String params) {
         if (player == null || params == null) return null;
