@@ -344,4 +344,24 @@ class DispatcherTest {
         });
         return n.get();
     }
+
+    @Test
+    void reloadStartsAndStopsUpdateChecks() throws Exception {
+        var checks = new java.util.concurrent.LinkedBlockingQueue<Integer>();
+        d.updateCheckDelayMs = 200;
+        AnalyseConfig off = new AnalyseConfig();
+        off.setUpdateCheckEnabled(false);
+        d.configure(off);
+        d.scheduleUpdateChecks(checks::add);
+        assertNull(checks.poll(600, java.util.concurrent.TimeUnit.MILLISECONDS), "off at start");
+
+        d.configure(new AnalyseConfig());
+        assertEquals(24, checks.poll(5, java.util.concurrent.TimeUnit.SECONDS), "turned on by a reload");
+
+        AnalyseConfig sixHourly = new AnalyseConfig();
+        sixHourly.setUpdateCheckPeriodHours(6);
+        d.configure(sixHourly);
+        d.configure(off); // before the re-timed check is due
+        assertNull(checks.poll(600, java.util.concurrent.TimeUnit.MILLISECONDS), "turned off by a reload");
+    }
 }

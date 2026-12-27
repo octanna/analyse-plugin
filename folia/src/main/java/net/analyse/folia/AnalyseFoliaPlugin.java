@@ -19,7 +19,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.Collection;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 /**
@@ -75,12 +74,9 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
             @Override
             public Collection<String> suggest(CommandSourceStack source, String[] args) { return command().suggest(source, args); }
         });
-        if (config.isUpdateCheckEnabled()) {
-            long hours = config.getUpdateCheckPeriodHours();
-            dispatcher.scheduleBackground(() -> {
-                if (getUpdateChecker().isStale((int) hours)) getUpdateChecker().checkForUpdates();
-            }, 5, TimeUnit.HOURS.toSeconds(hours), TimeUnit.SECONDS);
-        }
+        dispatcher.scheduleUpdateChecks(hours -> {
+            if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
+        });
 
         log.info("Enabled");
         dispatcher.log().fine("Server ID: " + serverId);

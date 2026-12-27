@@ -116,7 +116,10 @@ public class AnalyseCommand extends Command implements TabExecutor {
                     AnalyseBungeePlugin.send(sender, Chat.consoleEventUsage());
                     return;
                 }
-                plugin.offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null));
+                if (!plugin.getDispatcher().offer(new CustomEvent(plugin.toPlayer(target), eventName, value, null))) {
+                    AnalyseBungeePlugin.send(sender, Chat.eventNotRecorded());
+                    return;
+                }
                 plugin.flushSoon();
                 AnalyseBungeePlugin.send(sender, Chat.eventRecorded(eventName, value, target.getName()));
             }
