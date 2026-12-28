@@ -28,6 +28,9 @@ public class FoliaPlayerListener implements Listener {
         if (notice != null && p.hasPermission("analyse.admin")) {
             p.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
+        for (var property : p.getPlayerProfile().getProperties()) {
+            if ("textures".equals(property.getName())) pl.textures = property.getValue();
+        }
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost()), cfg.getDefaultReferrer(), !p.hasPlayedBefore());
         ev.occurredAtMs = now;
         plugin.offer(ev);

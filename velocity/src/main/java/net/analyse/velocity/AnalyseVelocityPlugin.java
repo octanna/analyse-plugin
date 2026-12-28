@@ -93,6 +93,9 @@ public class AnalyseVelocityPlugin {
             p.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
         // Velocity doesn't know hasPlayedBefore; the backend can enrich.
+        for (var property : p.getGameProfileProperties()) {
+            if ("textures".equals(property.getName())) pl.textures = property.getValue();
+        }
         var ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(p.getVirtualHost().orElse(null)), config.getDefaultReferrer(), false);
         ev.occurredAtMs = now;
         dispatcher.offer(ev);

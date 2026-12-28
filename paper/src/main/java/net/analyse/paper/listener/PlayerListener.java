@@ -37,6 +37,9 @@ public class PlayerListener implements Listener {
             player.sendMessage(MiniMessage.miniMessage().deserialize(notice));
         }
 
+        for (var property : player.getPlayerProfile().getProperties()) {
+            if ("textures".equals(property.getName())) pl.textures = property.getValue();
+        }
         PlayerJoinEvent ev = PlayerJoinEvent.fromHost(pl, Referrers.hostOf(player.getVirtualHost()), cfg.getDefaultReferrer(), !player.hasPlayedBefore());
         ev.occurredAtMs = now;
         plugin.offer(ev);

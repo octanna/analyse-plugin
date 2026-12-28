@@ -1,6 +1,7 @@
 package net.analyse.core.model;
 
 import net.analyse.core.json.Json;
+import net.analyse.core.util.SkinHash;
 
 import java.net.InetAddress;
 import java.time.Instant;
@@ -48,6 +49,8 @@ public abstract class IngestEvent {
         public InetAddress address;
         /** "java" or "bedrock" (Bedrock via Geyser/Floodgate); null from older plugins. */
         public String clientType;
+        /** The profile's raw "textures" value, set on joins. Only the skin hash is sent, decoded on the flush thread. */
+        public String textures;
 
         public Player() {}
 
@@ -64,6 +67,7 @@ public abstract class IngestEvent {
                 .str("country_code", countryCode)
                 .str("ip", ipText)
                 .str("client_type", clientType)
+                .str("skin", SkinHash.of(textures))
                 .end();
         }
     }
