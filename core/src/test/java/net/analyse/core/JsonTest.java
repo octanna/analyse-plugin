@@ -42,6 +42,7 @@ class JsonTest {
         IngestEvent.Player p = new IngestEvent.Player("uuid-1", "Steve");
         p.address = InetAddress.getByName("203.0.113.7");
         p.clientType = "java";
+        p.protocolVersion = 775;
         PlayerJoinEvent join = PlayerJoinEvent.fromHost(p, "Play.Example.COM.:25565", "", true);
         join.occurredAtMs = 1_700_000_000_000L;
         PlayerJoinEvent byIp = PlayerJoinEvent.fromHost(p, "10.0.0.1", "", false);
@@ -72,6 +73,7 @@ class JsonTest {
         assertEquals(Boolean.TRUE, Json.path(j, "is_new"));
         assertEquals("203.0.113.7", Json.str(Json.path(j, "player"), "ip"));
         assertEquals("java", Json.str(Json.path(j, "player"), "client_type"));
+        assertEquals(775, Json.num(Json.path(j, "player"), "protocol_version", -1));
         assertNull(Json.path(j, "player", "country_code"), "nulls are omitted");
         assertEquals("ip", Json.str(events.get(1), "referrer_reason"));
         assertNull(Json.path(events.get(1), "referrer"));

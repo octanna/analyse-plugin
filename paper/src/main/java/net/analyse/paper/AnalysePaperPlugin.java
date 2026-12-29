@@ -170,6 +170,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
             InetSocketAddress addr = p.getAddress();
             if (addr != null) pl.address = addr.getAddress(); // formatted on the flush thread
         }
+        pl.protocolVersion = p.getProtocolVersion();
         pl.clientType = BedrockDetector.clientType(uuid, p.getName(),
             () -> bukkitPluginLoader("Geyser-Spigot", "Geyser"),
             () -> bukkitPluginLoader("floodgate", "Floodgate"));
