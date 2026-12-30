@@ -223,7 +223,7 @@ public class AnalyseVelocityPlugin {
                 }
                 var http = plugin.dispatcher.http();
                 var uc = plugin.getUpdateChecker();
-                for (String line : Chat.statusLines(plugin.pluginVersion, cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                for (String line : Chat.statusLines(plugin.pluginVersion, cfg.hasApiKey(), cfg.isConfigured(), http != null && http.isKeyRejected(), q.droppedCount(),
                         http == null ? 0 : http.getDroppedCustomEvents(),
                         uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
                     src.sendMessage(MiniMessage.miniMessage().deserialize(line));

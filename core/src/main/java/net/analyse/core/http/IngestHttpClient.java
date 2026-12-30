@@ -58,6 +58,7 @@ public class IngestHttpClient {
     private volatile int droppedCustomEvents = 0;
     /** Rejection warnings are logged once per client, not once per batch. */
     private volatile boolean warnedRejected;
+    private volatile boolean keyRejected;
     private volatile boolean warnedInsecure;
     private volatile boolean warnedBadKey;
 
@@ -89,6 +90,11 @@ public class IngestHttpClient {
     /** Carry the dropped-events notice across a client rebuild (link/reload) until the next batch refreshes it. */
     public void copyDroppedFrom(IngestHttpClient other) {
         if (other != null) this.droppedCustomEvents = other.droppedCustomEvents;
+    }
+
+    /** True while the last answer to a batch said the key is not accepted. */
+    public boolean isKeyRejected() {
+        return keyRejected;
     }
 
     public String endpoint() {
@@ -164,6 +170,7 @@ public class IngestHttpClient {
         int code = resp.statusCode();
         if (code >= 200 && code < 300) {
             warnedRejected = false;
+            keyRejected = false;
             noteDroppedFromBody(resp.body());
             if (log.isLoggable(Level.FINE)) {
                 log.fine("Data sent (" + eventCount + " events).");
@@ -177,6 +184,7 @@ public class IngestHttpClient {
             log.fine("The API answered " + code + ". Will try again.");
             return Outcome.RETRY;
         }
+        keyRejected = code == 401 || code == 403;
         if (!warnedRejected) {
             warnedRejected = true;
             log.warning("Analyse rejected the data (" + code + "). " + (code == 401 || code == 403
