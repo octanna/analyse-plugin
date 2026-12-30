@@ -1,6 +1,7 @@
 package net.analyse.core;
 
 import net.analyse.core.model.IngestEvent;
+import net.analyse.core.model.PlayerJoinEvent;
 import net.analyse.core.model.PlayerQuitEvent;
 
 import java.util.ArrayList;
@@ -58,6 +59,23 @@ public final class Sessions {
     public void joined(IngestEvent.Player player, long atMs) {
         recentlyClosed.remove(player.uuid);
         online.put(player.uuid, new Session(atMs, player, false));
+    }
+
+    /**
+     * A join for everyone still online, dated when their session began, so
+     * the server takes one it already has as a repeat. Sessions that began
+     * after {@code beforeMs} are left out: their own join may not be queued
+     * yet, and ours could land behind their quit.
+     */
+    List<PlayerJoinEvent> openJoins(long beforeMs) {
+        List<PlayerJoinEvent> joins = new ArrayList<>();
+        for (Session s : online.values()) {
+            if (s.closed.get() || s.joinedAtMs > beforeMs) continue;
+            PlayerJoinEvent ev = new PlayerJoinEvent(s.player, null, null);
+            ev.occurredAtMs = s.joinedAtMs;
+            joins.add(ev);
+        }
+        return joins;
     }
 
     /**
