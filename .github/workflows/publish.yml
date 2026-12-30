@@ -26,10 +26,8 @@ jobs:
           gh release download "$TAG" --dir dist
           (cd dist && sha256sum -c SHA256SUMS.txt)
           gh release view "$TAG" --json body --jq .body > dist/changelog.md
-      - name: Publish to Modrinth and Hangar
+      - name: Publish to Modrinth
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           MODRINTH_PROJECT: ${{ vars.MODRINTH_PROJECT }}
-          HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}
-          HANGAR_PROJECT: ${{ vars.HANGAR_PROJECT }}
         run: python3 .github/scripts/publish.py dist

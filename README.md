@@ -140,4 +140,4 @@ Core has no runtime dependencies, so the Paper, Folia and Velocity jars hold onl
 
 Each release is tagged `v<version>` and carries the four jars and `SHA256SUMS.txt`. useanalyse.com serves those same files.
 
-Publishing a release also uploads it to Modrinth and Hangar (`.github/workflows/publish.yml`). Each site needs a secret and a repository variable: `MODRINTH_TOKEN` and `MODRINTH_PROJECT`, `HANGAR_API_KEY` and `HANGAR_PROJECT`. Run the workflow by hand with a tag to publish an existing release. SpigotMC has no upload API, so copy the notes from the run summary and post them there.
+Publishing a release also uploads it to Modrinth (`.github/workflows/publish.yml`), which needs the `MODRINTH_TOKEN` secret and the `MODRINTH_PROJECT` repository variable. Run the workflow by hand with a tag to publish an existing release. SpigotMC has no upload API, so copy the notes from the run summary and post them there.
