@@ -44,7 +44,7 @@ public class AnalysePaperPlugin extends JavaPlugin {
     private volatile ReadCache readCache;
     private volatile UpdateChecker updateChecker;
     private String serverId;
-    private String pluginVersion = "0.3.5";
+    private String pluginVersion = "0.3.6";
 
     @Override
     public void onEnable() {
