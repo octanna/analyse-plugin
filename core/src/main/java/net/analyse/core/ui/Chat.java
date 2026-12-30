@@ -58,13 +58,16 @@ public final class Chat {
      *
      * @param update the version row's value from UpdateCommand.statusLine, or "" to leave it out
      */
-    public static List<String> statusLines(String version, boolean hasKey, boolean configured,
+    public static List<String> statusLines(String version, boolean hasKey, boolean configured, boolean keyRejected,
                                            long dropped, int customDropped, String update) {
         List<String> lines = new ArrayList<>();
         lines.add(title(version));
         if (!hasKey) {
             lines.add(row("API key", RED, "Missing"));
             lines.add(GREY + "Run " + BLUE + "/analyse link " + DARK + "<key>");
+        } else if (keyRejected) {
+            lines.add(row("API key", RED, "Rejected"));
+            lines.add(GREY + "Get a new key in Settings, then run " + BLUE + "/analyse link " + DARK + "<key>");
         } else {
             lines.add(row("API key", GREEN, "Added"));
             if (!configured) lines.add(row("Endpoint", RED, "Must start with https://"));

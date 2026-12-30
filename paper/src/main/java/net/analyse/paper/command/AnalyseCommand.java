@@ -36,7 +36,7 @@ public class AnalyseCommand implements BasicCommand {
                 var cfg = plugin.getAnalyseConfig();
                 var http = plugin.getHttpClient();
                 var uc = plugin.getUpdateChecker();
-                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), http != null && http.isKeyRejected(), q.droppedCount(),
                         http == null ? 0 : http.getDroppedCustomEvents(),
                         uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
                     sender.sendMessage(MM.deserialize(line));

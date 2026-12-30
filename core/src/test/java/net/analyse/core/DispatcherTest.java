@@ -534,4 +534,11 @@ class DispatcherTest {
         d.configure(off); // before the re-timed check is due
         assertNull(checks.poll(600, java.util.concurrent.TimeUnit.MILLISECONDS), "turned off by a reload");
     }
+
+    @Test
+    void aRefusedKeyIsRemembered() {
+        mode = "401";
+        d.tick();
+        assertEquals(true, d.http().isKeyRejected());
+    }
 }
