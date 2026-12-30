@@ -92,6 +92,24 @@ class DispatcherTest {
     }
 
     @Test
+    void newlyLinkedKeyReportsPlayersAlreadyOnline() {
+        AnalyseConfig unlinked = config("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1/ingest");
+        unlinked.setApiKey("");
+        d.configure(unlinked);
+        sessions.joined(new IngestEvent.Player("u1", "p1"), 5_000);
+        d.tick();
+        assertEquals(0, requests.size());
+
+        unlinked.setApiKey("anl_test");
+        d.configure(unlinked);
+        d.tick();
+        assertEquals(1, Json.list(requests.get(0).json(), "events").size());
+        d.offer(stat(1));
+        d.tick();
+        assertEquals(1, Json.list(requests.get(1).json(), "events").size(), "the join goes once");
+    }
+
+    @Test
     void firstBatchCarriesOnlineAndIsGzipped() {
         sessions.joined(new IngestEvent.Player("u1", "p1"), 0);
         for (int i = 0; i < 20; i++) d.offer(stat(i));
@@ -101,7 +119,7 @@ class DispatcherTest {
         assertEquals("gzip", r.encoding());
         assertEquals("Bearer anl_test", r.auth());
         assertEquals(List.of("u1"), Json.list(r.json(), "online"));
-        assertEquals(20, Json.list(r.json(), "events").size());
+        assertEquals(21, Json.list(r.json(), "events").size(), "u1's join and the stats");
         assertEquals(2, d.http().getDroppedCustomEvents());
     }
 
@@ -387,7 +405,7 @@ class DispatcherTest {
         assertDoesNotThrow(() -> d.submitTick().get());
         assertEquals(700, sizes().get(0));
         assertEquals(requests.get(0).json(), requests.get(1).json());
-        assertEquals(1, count("player_join"));
+        assertEquals(2, count("player_join"), "the new key hears who is online");
         assertEquals(700 + 700 + 700, count("stat"), "the held batch twice, the rest once");
     }
 

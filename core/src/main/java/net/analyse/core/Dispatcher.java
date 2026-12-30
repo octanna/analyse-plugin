@@ -118,6 +118,8 @@ public final class Dispatcher {
     private long lastSentAtMs;
     private boolean everSent;
     private long lastOnlineSentAtMs;
+    /** The key that has been sent everyone who was online when it was first used. */
+    private String reportedKey;
     /** The server may have missed a join or quit: send the online list with the next batch. */
     private boolean onlineStale = true;
     private long droppedAtLastOnline;
@@ -417,6 +419,12 @@ public final class Dispatcher {
             return;
         }
         IngestHttpClient client = http();
+        // A newly linked key has never heard of the players already on: joins
+        // are dropped while there is no key, and none is raised at startup.
+        if (!isFinal && !cfg.getApiKey().equals(reportedKey)) {
+            reportedKey = cfg.getApiKey();
+            sessions.openJoins(System.currentTimeMillis() - 1_000).forEach(queue::offer);
+        }
         // Only what was queued when this round began. Events that arrive while
         // a request is in flight wait for their own send instead of each going
         // out as a tiny extra request.
