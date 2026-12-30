@@ -44,7 +44,7 @@ public class AnalyseCommand extends Command implements TabExecutor {
                 }
                 var http = plugin.getHttpClient();
                 var uc = plugin.getUpdateChecker();
-                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), q.droppedCount(),
+                for (String line : Chat.statusLines(plugin.getPluginVersion(), cfg.hasApiKey(), cfg.isConfigured(), http != null && http.isKeyRejected(), q.droppedCount(),
                         http == null ? 0 : http.getDroppedCustomEvents(),
                         uc == null ? "" : net.analyse.core.update.UpdateCommand.statusLine(uc))) {
                     AnalyseBungeePlugin.send(sender, line);
