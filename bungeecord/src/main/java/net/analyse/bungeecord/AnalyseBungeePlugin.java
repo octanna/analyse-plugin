@@ -128,9 +128,19 @@ public class AnalyseBungeePlugin extends Plugin {
         }
     }
 
-    public void reloadAnalyseConfig() {
-        loadConfig();
+    /**
+     * Re-reads config.yml and applies it. Queued events are kept. False (and logged) when the file
+     * could not be read: the current settings stay, so a bad save never drops the API key.
+     */
+    public boolean reloadAnalyseConfig() {
+        try {
+            config = AnalyseConfigLoader.load(configFile(), log);
+        } catch (IOException e) {
+            log.warning("Could not reload config.yml, keeping the current settings: " + e);
+            return false;
+        }
         if (dispatcher != null) dispatcher.configure(config);
+        return true;
     }
 
     IngestEvent.Player toPlayer(ProxiedPlayer p) {
