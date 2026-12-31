@@ -3,3 +3,6 @@ logs/
 *.class
 *.jar
 .DS_Store
+
+# Local agent notes, not published
+AGENTS.md
