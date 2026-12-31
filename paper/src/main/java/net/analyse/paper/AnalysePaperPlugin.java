@@ -128,11 +128,20 @@ public class AnalysePaperPlugin extends JavaPlugin {
         }
     }
 
-    /** Re-reads config.yml and applies it. Queued events are kept. */
-    public void reloadAnalyseConfig() {
-        config = readConfig();
+    /**
+     * Re-reads config.yml and applies it. Queued events are kept. False (and logged) when the file
+     * could not be read: the current settings stay, so a bad save never drops the API key.
+     */
+    public boolean reloadAnalyseConfig() {
+        try {
+            config = AnalyseConfigLoader.load(getDataFolder().toPath().resolve("config.yml"), log);
+        } catch (IOException e) {
+            log.warning("Could not reload config.yml, keeping the current settings: " + e);
+            return false;
+        }
         dispatcher.configure(config);
         if (readCache != null) readCache.setClient(dispatcher.http());
+        return true;
     }
 
     /** Saves one config.yml value. False (and logged) when the file could not be written. */

@@ -76,8 +76,8 @@ public class AnalyseCommand extends Command implements TabExecutor {
             }
             case "reload" -> {
                 if (denied(sender)) return;
-                plugin.reloadAnalyseConfig();
-                AnalyseBungeePlugin.send(sender, Chat.reloaded());
+                boolean reloaded = plugin.reloadAnalyseConfig();
+                AnalyseBungeePlugin.send(sender, reloaded ? Chat.reloaded() : Chat.reloadFailed());
             }
             case "referrer" -> {
                 if (denied(sender)) return;
