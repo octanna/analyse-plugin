@@ -15,7 +15,8 @@
              the same commit gives byte-identical jars on any machine and the committed
              downloads/SHA256SUMS.txt matches what the deploy builds. Bump only with a reason. -->
         <project.build.outputTimestamp>2026-12-25T00:00:00Z</project.build.outputTimestamp>
-        <paper.api.version>1.21.4-R0.1-SNAPSHOT</paper.api.version>
+        <!-- The oldest version we support, so a newer-only call fails the build, not the server. -->
+        <paper.api.version>1.21-R0.1-SNAPSHOT</paper.api.version>
         <velocity.api.version>3.3.0-SNAPSHOT</velocity.api.version>
         <bungeecord.api.version>1.21-R0.4</bungeecord.api.version>
         <adventure.version>4.17.0</adventure.version>
