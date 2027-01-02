@@ -71,7 +71,7 @@ Every command needs `analyse.admin`.
 Custom stats need this API, so they only work on Paper and Purpur. Folia, Velocity and BungeeCord have no Java API and can only send custom events, with `/analyse event`.
 
 ```java
-import net.analyse.paper.AnalyseAPI;
+import com.useanalyse.paper.AnalyseAPI;
 
 AnalyseAPI.trackStat(player, "Gems", 63);
 AnalyseAPI.trackCustomEvent(player, "dungeon_cleared", 1.0, Map.of("dungeon", "ember"));
@@ -134,7 +134,7 @@ mvn verify
 
 Each jar is written to its module's `target/` folder. `mvn verify` also runs the unit tests in `core/`, and CI runs the same command on every pull request.
 
-Core has no runtime dependencies, so the Paper, Folia and Velocity jars hold only Analyse's own classes. BungeeCord also bundles Adventure, relocated to `net.analyse.bungeecord.lib.kyori`.
+Core has no runtime dependencies, so the Paper, Folia and Velocity jars hold only Analyse's own classes. BungeeCord also bundles Adventure, relocated to `com.useanalyse.bungeecord.lib.kyori`.
 
 ### Releases
 

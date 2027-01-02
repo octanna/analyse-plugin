@@ -1,5 +1,5 @@
 name: Analyse
-main: net.analyse.bungeecord.AnalyseBungeePlugin
+main: com.useanalyse.bungeecord.AnalyseBungeePlugin
 version: 0.3.7
 author: Analyse
 description: "Player analytics for BungeeCord proxies. Tracks joins and sessions without opening ports."

@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>net.analyse</groupId>
+        <groupId>com.useanalyse</groupId>
         <artifactId>analyse-parent</artifactId>
         <version>0.3.7</version>
     </parent>
@@ -12,7 +12,7 @@
     <name>Analyse Core</name>
 
     <!-- No runtime dependencies: the JDK covers HTTP (java.net.http), gzip
-         and JSON/YAML are a few hundred lines in net.analyse.core. Every
+         and JSON/YAML are a few hundred lines in com.useanalyse.core. Every
          platform jar stays small and nothing can clash with other plugins. -->
     <dependencies>
         <dependency>
