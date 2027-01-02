@@ -17,6 +17,7 @@ import net.analyse.paper.listener.PlayerListener;
 import net.analyse.paper.placeholder.AnalyseExpansion;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -78,8 +79,9 @@ public class AnalysePaperPlugin extends JavaPlugin {
         // Enabled while players are online (PlugMan, reload): track them from now.
         for (var p : getServer().getOnlinePlayers()) sessions.joined(toPlayer(p), System.currentTimeMillis());
 
-        // Paper requires JavaPlugin#registerCommand (no YAML). The command itself loads on first use.
-        registerCommand("analyse", new BasicCommand() {
+        // Paper plugins have no YAML commands, and JavaPlugin#registerCommand only exists from 1.21.4,
+        // so register through the lifecycle event. The command itself loads on first use.
+        BasicCommand analyse = new BasicCommand() {
             private BasicCommand command;
 
             private synchronized BasicCommand command() {
@@ -92,7 +94,9 @@ public class AnalysePaperPlugin extends JavaPlugin {
 
             @Override
             public Collection<String> suggest(CommandSourceStack source, String[] args) { return command().suggest(source, args); }
-        });
+        };
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
+                event -> event.registrar().register("analyse", analyse));
 
         dispatcher.scheduleUpdateChecks(hours -> {
             if (getUpdateChecker().isStale(hours)) getUpdateChecker().checkForUpdates();
