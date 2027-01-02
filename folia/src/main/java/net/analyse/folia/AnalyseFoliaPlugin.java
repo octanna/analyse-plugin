@@ -154,6 +154,7 @@ public class AnalyseFoliaPlugin extends JavaPlugin {
             InetSocketAddress addr = p.getAddress();
             if (addr != null) pl.address = addr.getAddress();
         }
+        pl.protocolVersion = p.getProtocolVersion();
         pl.clientType = BedrockDetector.clientType(uuid, p.getName(),
             () -> bukkitPluginLoader("Geyser-Spigot", "Geyser"),
             () -> bukkitPluginLoader("floodgate", "Floodgate"));

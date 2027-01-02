@@ -51,6 +51,8 @@ public abstract class IngestEvent {
         public String clientType;
         /** The profile's raw "textures" value, set on joins. Only the skin hash is sent, decoded on the flush thread. */
         public String textures;
+        /** Java protocol number of the client (its game version). */
+        public Integer protocolVersion;
 
         public Player() {}
 
@@ -68,6 +70,7 @@ public abstract class IngestEvent {
                 .str("ip", ipText)
                 .str("client_type", clientType)
                 .str("skin", SkinHash.of(textures))
+                .num("protocol_version", protocolVersion == null ? null : protocolVersion.longValue())
                 .end();
         }
     }

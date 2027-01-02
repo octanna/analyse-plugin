@@ -113,7 +113,7 @@ All four platforms send through core's `Dispatcher`:
 
 ### Security and privacy
 
-The plugin sends player names and UUIDs, Java or Bedrock, join and quit times, session length, who is online, the server address the player typed to join, the player's IP address (for their country, off with `send-ip-for-country: false`), and the custom events and stats you send.
+The plugin sends player names and UUIDs, Java or Bedrock, game version, join and quit times, session length, who is online, the server address the player typed to join, the player's IP address (for their country, off with `send-ip-for-country: false`), and the custom events and stats you send.
 
 - The key is only sent over `https://`, or `http://` to localhost for testing. Analyse stores its SHA-256 hash.
 - With `send-ip-for-country` on (the default), the player's IP is sent so the server can look up a country code. The IP is not stored. No hashed IP is sent.

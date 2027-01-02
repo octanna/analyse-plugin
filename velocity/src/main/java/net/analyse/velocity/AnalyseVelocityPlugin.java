@@ -165,6 +165,7 @@ public class AnalyseVelocityPlugin {
         if (config.isSendIpForCountry() && p.getRemoteAddress() != null) {
             pl.address = p.getRemoteAddress().getAddress();
         }
+        pl.protocolVersion = p.getProtocolVersion().getProtocol();
         pl.clientType = BedrockDetector.clientType(p.getUniqueId(), p.getUsername(),
             () -> velocityPluginLoader("geyser", "geyser-velocity"),
             () -> velocityPluginLoader("floodgate"));

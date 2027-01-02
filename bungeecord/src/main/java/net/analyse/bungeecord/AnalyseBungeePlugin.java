@@ -148,6 +148,7 @@ public class AnalyseBungeePlugin extends Plugin {
         if (config.isSendIpForCountry() && p.getAddress() != null) {
             pl.address = p.getAddress().getAddress();
         }
+        pl.protocolVersion = p.getPendingConnection().getVersion();
         pl.clientType = BedrockDetector.clientType(p.getUniqueId(), p.getName(),
             () -> bungeePluginLoader("Geyser-BungeeCord", "Geyser"),
             () -> bungeePluginLoader("floodgate", "Floodgate"));
