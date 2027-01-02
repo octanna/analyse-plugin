@@ -1,6 +1,6 @@
 name: "Analyse"
 version: "0.3.7"
-main: "net.analyse.paper.AnalysePaperPlugin"
+main: "com.useanalyse.paper.AnalysePaperPlugin"
 api-version: "1.21"
 author: "Analyse"
 description: "Player analytics for Minecraft servers. Tracks joins, sessions and custom events without opening ports."

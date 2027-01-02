@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>net.analyse</groupId>
+        <groupId>com.useanalyse</groupId>
         <artifactId>analyse-parent</artifactId>
         <version>0.3.7</version>
     </parent>
@@ -19,7 +19,7 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>net.analyse</groupId>
+            <groupId>com.useanalyse</groupId>
             <artifactId>analyse-core</artifactId>
             <version>${project.version}</version>
         </dependency>

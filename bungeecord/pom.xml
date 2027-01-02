@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>net.analyse</groupId>
+        <groupId>com.useanalyse</groupId>
         <artifactId>analyse-parent</artifactId>
         <version>0.3.7</version>
     </parent>
@@ -35,7 +35,7 @@
             <version>${adventure.version}</version>
         </dependency>
         <dependency>
-            <groupId>net.analyse</groupId>
+            <groupId>com.useanalyse</groupId>
             <artifactId>analyse-core</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -60,7 +60,7 @@
                              another plugin's copy can never clash with ours. -->
                         <relocation>
                             <pattern>net.kyori</pattern>
-                            <shadedPattern>net.analyse.bungeecord.lib.kyori</shadedPattern>
+                            <shadedPattern>com.useanalyse.bungeecord.lib.kyori</shadedPattern>
                         </relocation>
                     </relocations>
                     <transformers>

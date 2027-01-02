@@ -1,6 +1,6 @@
 name: "Analyse"
 version: "0.3.7"
-main: "net.analyse.folia.AnalyseFoliaPlugin"
+main: "com.useanalyse.folia.AnalyseFoliaPlugin"
 api-version: "1.21"
 author: "Analyse"
 description: "Player analytics for Folia servers."
